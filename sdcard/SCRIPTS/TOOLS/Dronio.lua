@@ -1,9 +1,9 @@
 -- TNS|Dronio|TNE
 -- Goes from the menu to the levels and back. Menus: DRONIO/menu.lua, rules: DRONIO/game.lua, drawing: DRONIO/draw.lua,
--- levels: DRONIO/level1-1.lua and so on, victory screens: DRONIO/win.lua, color screens: DRONIO/color.lua
+-- levels: DRONIO/level1-1.lua and so on, victory screens: DRONIO/win.lua and final.lua, color screens: DRONIO/color.lua
 local DIR = "/SCRIPTS/DRONIO/"
 local DEADZONE = 60 -- of 1024
-local LEVELS = { "1-1", "1-2", "1-3", "1-4", "2-1", "2-2", "2-3", "2-4", "3-1", "3-2", "3-3", "3-4" }
+local LAST = 16 -- levels
 
 if LCD_W <= 212 then
   -- These radios have little memory. The first loadScript() of a new file writes a .luac without the names of variables
@@ -14,6 +14,7 @@ if LCD_W <= 212 then
   end
 end
 
+local function name(n) return (n - 1) // 4 + 1 .. "-" .. (n - 1) % 4 + 1 end -- of the level n: "1-1"
 local function load(name, ...) return assert(loadScript(DIR .. name))(...) end
 
 local onPicture = LCD_W > 212 and load("color.lua") -- goes first: it replaces lcd
@@ -23,12 +24,12 @@ local Draw = load("draw.lua", Game)
 
 -- what the menus know too: chars = the characters (nil while a level is on), sel = number of the character, first = the level NEW GAME starts with (DEBUG only),
 -- place = of the last game in the records, config = settings, start = starts a level, LEFT = there is a second stick
-local S = { Game = Game, Draw = Draw, LEVELS = LEVELS, load = load, sel = 1, first = 1 }
+local S = { Game = Game, Draw = Draw, LAST = LAST, name = name, load = load, sel = 1, first = 1 }
 local menu -- nil while a level is on
 local screen, g, last, lastMorph
 local input = {}
 local at = 1 -- the level now
--- win = the victory screen, passed = what goes on into the next level, since = when this screen was opened
+-- win = the victory screen or the end of the game, passed = what goes on into the next level, since = when this screen was opened
 local win, results, passed, since
 local whole -- this game began at 1-1
 
@@ -45,8 +46,9 @@ end
 local function start(level, carry, all)
   at, g, win, results, menu, passed, S.chars = level, nil, nil, nil, nil, carry, nil
   if not carry then whole = level == 1 elseif all ~= nil then whole = all end
+  Draw.forget() -- 4-3 and 4-4 have more to draw than 4-1
   collectgarbage() -- the old level must be gone before the new one is loaded
-  g = Game.new(load("sprites.lua")[S.sel], load("level" .. LEVELS[at] .. ".lua"), carry)
+  g = Game.new(load("sprites.lua")[S.sel], load("level" .. name(at) .. ".lua"), carry)
   since = getTime()
   screen = "intro"
 end
@@ -82,7 +84,7 @@ local function startWin()
   collectgarbage()
   S.chars = load("sprites.lua")
   local save = load("save.lua")
-  if at < #LEVELS then save.save(at + 1, S.sel, whole, all)
+  if at < LAST then save.save(at + 1, S.sel, whole, all)
   else
     save.clear()
     S.place = whole and load("records.lua", #S.chars).add(math.floor(all.allTime * 10), all.score, S.sel) or nil
@@ -99,7 +101,7 @@ local function text(x, y, s) lcd.drawText(MID + x, y, s) end
 local screens = {}
 
 function screens.intro(event)
-  text(40, 16, "WORLD " .. LEVELS[at])
+  text(40, 16, "WORLD " .. name(at))
   Draw.thing("DRONES", MID + 46, 40)
   text(53, 34, "x" .. g.drone)
   Draw.thing("UGVS", MID + 74, 40)
@@ -110,9 +112,11 @@ end
 
 function screens.win(event)
   local t = (getTime() - since) / 100
-  win.draw((at - 1) % 4 + 1, at % 4 == 0 and "WORLD " .. at // 4 .. " CLEAR!" or LEVELS[at] .. " CLEAR!", S.chars[S.sel], t, results)
+  win.draw((at - 1) % 4 + 1, (at % 4 == 0 and "WORLD " .. at // 4 or name(at)) .. " CLEAR!", S.chars[S.sel], t, results)
   if event == EVT_VIRTUAL_ENTER and t > 1 then
-    if at < #LEVELS then start(at + 1, passed) else open("records") end
+    if at < LAST then return start(at + 1, passed) end
+    if win.last then return open("records") end
+    win, since = load("final.lua", Draw, S.chars), getTime()
   end
   if event == EVT_VIRTUAL_EXIT then open("menu") end
 end

@@ -129,7 +129,7 @@ local function open(name)
   screen, row, guide, steps, results = name, 1, nil, nil, nil
   if name == "records" then results = S.load("records.lua", #S.chars).load() end
   if name == "menu" then
-    saved = S.load("save.lua").load(#S.LEVELS, #S.chars)
+    saved = S.load("save.lua").load(S.LAST, #S.chars)
     guide = S.load("guide.lua")
     steps = guide.loopSteps
     g = Game.new(S.chars[S.sel], guide.loopLevel)
@@ -200,7 +200,7 @@ function screens.settings(event)
   add("FIRE: " .. string.upper(config.fire), function() config.fire = nextSwitch(config.fire, config.morph) end)
   if S.LEFT then add("DRONE: " .. (config.left and "LEFT STICK" or "2 STICKS"), function() config.left = not config.left end) end
   add("DEBUG: " .. (config.debug and "ON" or "OFF"), function() config.debug, S.first = not config.debug, 1 end)
-  if config.debug then add("START: " .. S.LEVELS[S.first], function() S.first = S.first % #S.LEVELS + 1 end) end
+  if config.debug then add("START: " .. S.name(S.first), function() S.first = S.first % S.LAST + 1 end) end
   add("BACK")
   local enter = list(event, rows, MID + 14, #rows > 5 and 0 or 1)
   if enter and act[row] then act[row]() end

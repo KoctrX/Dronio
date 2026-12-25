@@ -1,6 +1,6 @@
--- The table of records. loadScript(...)(how many characters) -> load(), add(). records.txt and records2.txt were for shorter games.
+-- The table of records. loadScript(...)(how many characters) -> load(), add(). records.txt, records2.txt and records3.txt were for shorter games.
 local chars = ...
-local RECORDS, TOP = "/SCRIPTS/DRONIO/records3.txt", 5 -- records kept
+local RECORDS, TOP = "/SCRIPTS/DRONIO/records4.txt", 5 -- records kept
 
 -- the fastest times through the whole game: { tenths of a second, score, number of the character }
 local function loadRecords()
