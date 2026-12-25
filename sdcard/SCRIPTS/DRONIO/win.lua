@@ -1,24 +1,38 @@
 -- The victory screens, one scene after each level. Loaded when a level is won, freed by the next one.
 local Draw = ...
-local objects = Draw.objects
+local objects, ink = Draw.objects, Draw.ink
 local W = {}
 local LAND = 41 -- y of the ground here
 local floor, min, max, sin, cos = math.floor, math.min, math.max, math.sin, math.cos
-local box, dot, thing, sprite = Draw.box, Draw.dot, Draw.thing, Draw.sprite
+-- the scenes are made for 128 px, on wider screens they are in the middle
+local MID = (LCD_W - 128) // 2
+local function box(x, y, w, h) Draw.box(MID + x, y, w, h) end
+local function dot(x, y) Draw.dot(MID + x, y) end
+local function thing(name, x, y, t) Draw.thing(name, MID + x, y, t) end
+local function sprite(s, x, ...) Draw.sprite(s, MID + x, ...) end
+local function text(x, y, s) lcd.drawText(MID + x, y, s, SMLSIZE) end
+local function machine(c, form, x, y, move, t, dir, squash)
+  local s = c[form]
+  ink(c.name)
+  sprite(s, floor(x - s.w / 2), floor(y) - s.h, move, t, dir, 0, squash)
+  ink()
+end
 
 -- a firework that opens again and again at x, y
 local function firework(x, y, t)
   local p = t % 1.6 / 0.9
   if t < 0 or p > 1 then return end
-  if p < 0.3 then return dot(x, LAND - (LAND - y) * p / 0.3) end
+  ink("FIRE")
+  if p < 0.3 then dot(x, LAND - (LAND - y) * p / 0.3) return ink() end
   for i = 0, 15 do
     local a, r = i * 2.4, (p - 0.3) * 20 * (0.6 + i % 3 * 0.2)
     dot(x + cos(a) * r, y + sin(a) * r * 0.8 + p * p * 4)
   end
+  ink()
 end
 
-local function drone(c, x, y, t, dir, squash) sprite(c.drone, floor(x - c.drone.w / 2), floor(y) - c.drone.h, t * 14, t, dir, 0, squash) end
-local function ugv(c, x, y, t, way, squash) sprite(c.ugv, floor(x - c.ugv.w / 2), floor(y) - c.ugv.h, way / 2, t, 1, 0, squash) end
+local function drone(c, x, y, t, dir, squash) machine(c, "drone", x, y, t * 14, t, dir, squash) end
+local function ugv(c, x, y, t, way, squash) machine(c, "ugv", x, y, way / 2, t, 1, squash) end
 
 local scenes = {}
 
@@ -27,6 +41,7 @@ scenes[1] = function(c, t)
   local p = min(1, t / 2.5)
   local top = floor(30 - 18 * p)
   box(70, 11, 1, LAND - 11)
+  ink("FLAG")
   for i = 0, 21 do
     local y = top + floor(sin(t * 6 - i * 0.4) * i / 14 + 0.5)
     -- two bands: the upper one filled, the lower one only an outline
@@ -34,6 +49,7 @@ scenes[1] = function(c, t)
     box(71 + i, y + 9, 1, 1)
     if i == 21 then box(71 + i, y, 1, 10) end
   end
+  ink()
   drone(c, 50 + sin(t * 2) * p * 2, top + 9 + sin(t * 5), t)
   box(60, top + 3, 10, 1) -- the rope
   thing("BUSH", 20, LAND)
@@ -56,8 +72,8 @@ end
 -- the drone lands on the podium and turns, the mast of the jammer falls
 scenes[3] = function(c, t)
   box(44, LAND - 6, 40, 6)
-  lcd.drawFilledRectangle(46, LAND - 5, 36, 5, ERASE)
-  lcd.drawText(62, LAND - 6, "1", SMLSIZE)
+  lcd.drawFilledRectangle(MID + 46, LAND - 5, 36, 5, ERASE)
+  text(62, LAND - 6, "1")
   local y = min(LAND - 6, 22 + t * 9)
   local p = max(0, min(1, (t - 2) / 0.6))
   local squash = 0.25 + 0.75 * math.abs(p * 2 - 1)
@@ -77,8 +93,8 @@ end
 
 -- on top of the burning boss, coins fall
 scenes[4] = function(c, t)
-  Draw.wreck(44, LAND, t)
-  Draw.wreck(84, LAND, t + 0.7)
+  Draw.wreck(MID + 44, LAND, t)
+  Draw.wreck(MID + 84, LAND, t + 0.7)
   box(52, LAND - 9, 24, 9)
   box(48, LAND - 5, 32, 5)
   local p = max(0, min(1, (t - 1.5) / 0.6))
@@ -95,16 +111,18 @@ end
 -- n = number of the level, r = what to write: time, coins, total, lost, score, place in the records or nil
 function W.draw(n, title, c, t, r)
   scenes[n](c, t)
-  box(0, LAND, LCD_W, 1)
-  lcd.drawFilledRectangle(floor(62 - #title * 3), 0, #title * 6 + 2, 8, ERASE)
-  lcd.drawText(floor(64 - #title * 3), 0, title)
+  ink("GRASS")
+  Draw.box(0, LAND, LCD_W, 1)
+  ink()
+  lcd.drawFilledRectangle(MID + floor(62 - #title * 3), 0, #title * 6 + 2, 8, ERASE)
+  lcd.drawText(MID + floor(64 - #title * 3), 0, title)
   local p = max(0, min(1, (t - 1) / 2)) -- the numbers run up
-  lcd.drawText(2, 43, "TIME " .. floor(r.time * p) .. "S", SMLSIZE)
-  lcd.drawText(66, 43, "COINS " .. floor(r.coins * p) .. "/" .. r.total, SMLSIZE)
-  lcd.drawText(2, 50, "LOST " .. r.lost, SMLSIZE)
-  lcd.drawText(66, 50, "SCORE " .. floor(r.score * p), SMLSIZE)
-  if r.place and t > 3 then lcd.drawText(100, 57, "TOP " .. r.place, SMLSIZE) end
-  if t > 3 and t % 1 < 0.7 then lcd.drawText(39, 57, "PRESS ENTER", SMLSIZE) end
+  text(2, 43, "TIME " .. floor(r.time * p) .. "S")
+  text(66, 43, "COINS " .. floor(r.coins * p) .. "/" .. r.total)
+  text(2, 50, "LOST " .. r.lost)
+  text(66, 50, "SCORE " .. floor(r.score * p))
+  if r.place and t > 3 then text(100, 57, "TOP " .. r.place) end
+  if t > 3 and t % 1 < 0.7 then text(39, 57, "PRESS ENTER") end
 end
 
 return W

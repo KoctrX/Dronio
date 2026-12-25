@@ -1,8 +1,9 @@
--- Drawing for B&W 128x64 screens. Reads the state of game.lua and changes nothing in it.
+-- Drawing for screens 64 px high (color.lua makes them out of the bigger ones). Reads the state of game.lua and changes nothing in it.
 local Game = ...
 local objects = assert(loadScript("/SCRIPTS/DRONIO/objects.lua"))()
 local TOP, GROUND = Game.TOP, Game.GROUND
 local M = {}
+local ink = INK or function() end -- the color of what is drawn next, only color.lua has it
 
 -- animation; tune on the radio, its LCD is slower than a monitor
 local ROTOR, IDLE = 14, 3 -- frames per second
@@ -59,7 +60,9 @@ end
 -- a thing of the level: middle at x, bottom at y
 local function thing(name, x, y, t)
   local s = objects[name]
+  ink(name)
   sprite(s, floor(x - s.w / 2), floor(y) - s.h, 0, t or 0)
+  ink()
 end
 
 -- dust flying along the ground from x to the side dir
@@ -73,6 +76,7 @@ end
 local solid = {}
 
 function solid.net(x, w)
+  ink("NET")
   for i = 0, w, 6 do
     local px = x + min(i, w - 1)
     if px >= 0 and px < LCD_W then
@@ -88,6 +92,7 @@ end
 
 function solid.tree(x, w)
   thing("TREE", x + w / 2, Game.CROWN[2])
+  ink("BAG")
   box(x + w // 2 - 1, Game.CROWN[2], 2, GROUND - Game.CROWN[2])
 end
 
@@ -99,10 +104,11 @@ function solid.bags(x, w, h)
 end
 
 function solid.hill(x, w, h, s)
+  ink("HILL")
   local before = GROUND
   for i = max(0, -x), min(w - 1, LCD_W - 1 - x) do
     local y = floor(GROUND - Game.hill(s, s[2] + i + 0.5))
-    box(x + i, min(y, before), 1, max(1, abs(before - y)))
+    box(x + i, min(y, before), 1, INK and GROUND - min(y, before) or max(1, abs(before - y)))
     if i % 5 == 2 then
       dot(x + i, y - 1)
       dot(x + i + 1, y - 2)
@@ -113,6 +119,7 @@ function solid.hill(x, w, h, s)
 end
 
 function solid.wire(x, w, y)
+  ink("NET")
   box(x, y, w, 1)
   for i = 6, w - 4, 12 do box(x + i, y + 1, 5, 1) end -- hangs a little
   for i = 0, w, w do
@@ -126,6 +133,7 @@ function solid.ditch(x, w, _, _, t)
   lcd.drawFilledRectangle(x1, GROUND, x2 - x1, LCD_H - GROUND, ERASE)
   box(x - 3, GROUND - 1, 3, 5)
   box(x + w, GROUND - 1, 3, 5)
+  ink("WATER")
   for i = 0, w - 1, 3 do -- water
     local y = GROUND + 1 + (i // 3 + floor(t * 3)) % 2
     box(x + i, y, min(3, w - i), LCD_H - y)
@@ -160,7 +168,9 @@ local function player(g, cam)
       dot(sx + s.w / 2 + math.cos(a) * far, sy + s.h / 2 + sin(a) * far * 0.7)
     end
   end
+  ink(g.char.name)
   sprite(s, sx, sy, g.form == "drone" and g.rotor * ROTOR or g.roll / WHEEL, t, g.face, tilt, squash)
+  ink()
 end
 
 local function wreck(x, y, t)
@@ -186,7 +196,7 @@ local foe = {}
 function foe.fpv(f, x, t)
   if x > LCD_W then
     if t * 8 % 2 < 1 then lcd.drawText(LCD_W - 5, floor(f.y) - 3, "!") end -- comes from there
-  else sprite(objects.FPV, floor(x) - 5, floor(f.y) - 3, 0, t * 4, -f.dir) end
+  else ink("FPV") sprite(objects.FPV, floor(x) - 5, floor(f.y) - 3, 0, t * 4, -f.dir) end
 end
 
 function foe.jam(f, x, t)
@@ -201,6 +211,7 @@ function foe.jam(f, x, t)
 end
 
 function foe.patrol(f, x, t)
+  ink("PATROL")
   sprite(objects.PATROL, floor(x) - 11, GROUND - 11, 0, t, f.dir)
 end
 
@@ -217,8 +228,9 @@ function foe.boss(f, x, t)
     box(left + 14, top - 5, 12, 2)
     box(left + 14, top - 5, 2, 6)
   else box(left + 3, top + 11, 10, 4) end
-  lcd.drawRectangle(46, TOP + 9, 37, 5, FORCE)
-  box(47, TOP + 10, f.hp * 4 - 1, 3)
+  local bar = (LCD_W - 36) // 2
+  lcd.drawRectangle(bar, TOP + 9, 37, 5, FORCE)
+  box(bar + 1, TOP + 10, f.hp * 4 - 1, 3)
 end
 
 local function foes(g, cam, t)
@@ -229,6 +241,7 @@ local function foes(g, cam, t)
         if (f.kind ~= "fpv" or f.fly) and (f.hit <= 0 or t * 20 % 2 < 1) then foe[f.kind](f, x, t) end
       elseif f.kind == "boss" then wreck(x - 10, GROUND, t); wreck(x + 9, GROUND, t + 1)
       elseif f.kind == "jam" or f.kind == "patrol" then wreck(x, GROUND, t) end
+      ink()
     end
   end
 end
@@ -243,7 +256,9 @@ local CARD = { drone = "DRONES", ugv = "UGVS", fix = "FIX" }
 
 local function hud(g)
   lcd.drawRectangle(0, 0, 30, 7, FORCE)
+  ink("HP")
   box(2, 2, math.ceil(26 * max(0, g.hp) / g.stat.hp), 3)
+  ink()
   for i = 0, Game.STOCK - 1 do
     if i < g.drone then thing("DRONES", 36 + i * 8, 6) else box(35 + i * 8, 3, 2, 1) end
     if i < g.ugv then thing("UGVS", 63 + i * 8, 6) else box(62 + i * 8, 3, 2, 1) end
@@ -255,15 +270,22 @@ end
 -- text: what to write in the sky, drawn under the machines and shells, so it never hides them
 local function scene(g, cam, text)
   local t = g.t
+  if INK then
+    ink("EARTH")
+    box(0, GROUND, LCD_W, 200) -- down to the end of the screen, however high it is
+  end
+  ink("GRASS")
   box(0, GROUND, LCD_W, 1)
   for i = -(cam % 19), LCD_W, 19 do -- grass
     local n = (i + cam) // 19
     if n % 3 ~= 0 then dot(i + 4, GROUND - 1); dot(i + 5, GROUND - 2); dot(i + 7, GROUND - 1) end
   end
+  ink()
   for _, x in ipairs(g.level.bushes) do thing("BUSH", x - cam, GROUND) end
   for _, s in ipairs(g.level.solids) do
     local x = s[2] - cam
     if x < LCD_W and x + s[3] > 0 then solid[s[1]](x, s[3], s[4], s, t) end
+    ink()
   end
   if text then
     lcd.drawFilledRectangle(0, TOP, #text * 5, 7, ERASE)
@@ -289,7 +311,9 @@ local function scene(g, cam, text)
   local pad = g.level.finish - cam
   box(pad - 12, GROUND - 1, 40, 3)
   box(pad + 24, 34, 1, GROUND - 34)
+  ink("FLAG")
   for i = 0, 2 do box(pad + 25, 34 + i * 2, 8 - i * 2, 2) end
+  ink()
 
   for _, b in ipairs(g.bombs) do thing("BOMB", b.x - cam, b.y + 2) end
   for _, b in ipairs(g.bullets) do box(floor(b.x) - cam, floor(b.y), 4, 1) end
@@ -305,13 +329,14 @@ local function scene(g, cam, text)
   if g.jam then -- noise around the drone
     for i = 0, 7 do dot(g.x - cam + (t * 97 + i * 31) % g.w, g.y - 3 + (t * 71 + i * 17) % (g.h + 6)) end
   end
+  ink("FIRE")
   for _, b in ipairs(g.booms) do
     for i = 0, b.size do
       local a, far = i * 2.4, b.size * (0.3 + b.t * 2) * (0.5 + i % 3 * 0.25)
       dot(b.x - cam + math.cos(a) * far, min(GROUND - 1, b.y + sin(a) * far))
     end
   end
-
+  ink()
 end
 
 function M.play(g, dt, debug)
@@ -336,24 +361,28 @@ function M.play(g, dt, debug)
 end
 
 -- for win.lua and the menus
-M.sprite, M.thing, M.box, M.dot, M.wreck, M.objects = sprite, thing, box, dot, wreck, objects
+M.sprite, M.thing, M.box, M.dot, M.wreck, M.objects, M.ink = sprite, thing, box, dot, wreck, objects, ink
 
 -- behind the menu: the machine is more to the right, the menu is on the left
 function M.background(g) scene(g, floor(g.x) - 70) end
 
 -- where the sticks are, left and right, in the corner of the HUD
 function M.sticks(thr, ail)
-  lcd.drawFilledRectangle(106, 0, 22, 9, ERASE)
-  lcd.drawRectangle(107, 0, 9, 9, FORCE)
-  lcd.drawRectangle(118, 0, 9, 9, FORCE)
-  box(110, 3 - floor(thr * 2 + 0.5), 3, 3)
-  box(121 + floor(ail * 2 + 0.5), 3, 3, 3)
+  local x = LCD_W - 22
+  lcd.drawFilledRectangle(x, 0, 22, 9, ERASE)
+  lcd.drawRectangle(x + 1, 0, 9, 9, FORCE)
+  lcd.drawRectangle(x + 12, 0, 9, 9, FORCE)
+  box(x + 4, 3 - floor(thr * 2 + 0.5), 3, 3)
+  box(x + 15 + floor(ail * 2 + 0.5), 3, 3, 3)
 end
 
 -- both forms of a character, for the screen where one is chosen
 function M.character(c, t)
-  sprite(c.drone, 20, 28 - c.drone.h + floor(sin(t * 5) + 0.5), t * ROTOR, t)
-  sprite(c.ugv, 80, 30 - c.ugv.h, t * 10, t)
+  local x = (LCD_W - 128) // 2
+  ink(c.name)
+  sprite(c.drone, x + 20, 28 - c.drone.h + floor(sin(t * 5) + 0.5), t * ROTOR, t)
+  sprite(c.ugv, x + 80, 30 - c.ugv.h, t * 10, t)
+  ink()
 end
 
 return M

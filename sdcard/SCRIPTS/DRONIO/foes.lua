@@ -8,7 +8,7 @@ local max, min, abs = math.max, math.min, math.abs
 local BARREL = GROUND - 7 -- the height at which a UGV shoots
 -- fpv: v = speed, climb and dive = how fast it follows a drone and a UGV, lock = px where it stops following:
 -- who brakes and jumps aside late escapes, who flies on at full speed often does not (web/test.lua)
-local FPV = { v = 60, climb = 10, dive = 45, lock = 60, dmg = 40, ahead = 165 }
+local FPV = { v = 60, climb = 10, dive = 45, lock = 60, dmg = 40, ahead = LCD_W + 37 }
 local JAM = 60 -- px, radius
 local PATROL = { v = 15, sight = 70, pause = 1.2, dmg = 20 }
 local BOSS = { sight = 110, blind = 24, open = 7, launch = 7, pause = { 1.8, 1.5, 1.2 }, v = 60, g = 20, dmg = 25, low = 15 }

@@ -11,13 +11,13 @@ M.level = {
 
 -- form, x and y to reach (left top corner), then: what = "bomb" / "gun" with its number n (list = "foes" for those),
 -- text = caption, wait = seconds to stay at least
-function M.steps(turn, fire)
+function M.steps(turn, fire, move)
   local up = "THROTTLE = UP / DOWN"
   local net, mine, gun = "A NET STOPS DRONES", "A MINE KILLS UGVS", "GUNS SHOOT AT DRONES"
   local bomb, shoot = turn .. " = DRONE  " .. fire .. " = BOMB", turn .. " = UGV  " .. fire .. " = SHOOT"
   return {
     { "drone", 5, 20, text = up, wait = 1.5 }, { "drone", 5, 40, text = up }, { "drone", 5, 22, text = up },
-    { "drone", 58, 22, text = "RIGHT STICK = MOVE", wait = 1.8 }, { "drone", 60, 24, text = "COINS GIVE SCORE", wait = 1.5 },
+    { "drone", 58, 22, text = move .. " = MOVE", wait = 1.8 }, { "drone", 60, 24, text = "COINS GIVE SCORE", wait = 1.5 },
     { "drone", 58, 30, text = net, wait = 2 }, { "drone", 58, 50, text = net },
     { "ugv", 150, text = turn .. " = TURN INTO UGV" }, { "ugv", 156, text = mine, wait = 2 },
     { "drone", 158, 14, text = bomb }, { "drone", 0, 14, what = "bomb", n = 1, text = bomb },
@@ -32,7 +32,7 @@ end
 local PERIOD, FIRST = 456, 100
 M.loopLevel = {
   w = 2000, finish = 1900,
-  solids = { { "net", 255, 42 }, { "hill", 425, 40, 20 } }, mines = { 190 }, guns = { 380 }, cards = {},
+  solids = { { "net", 255, 42 }, { "hill", 425, 40, 20 } }, mines = { 190, 190 + PERIOD }, guns = { 380 }, cards = {},
   safe = { FIRST }, hints = {}, bushes = { 40, 130, 40 + PERIOD, 130 + PERIOD },
 }
 M.loopSteps = {

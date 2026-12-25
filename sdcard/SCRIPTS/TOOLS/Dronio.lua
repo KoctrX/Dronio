@@ -1,6 +1,6 @@
 -- TNS|Dronio|TNE
 -- Menus and settings. Rules: DRONIO/game.lua, drawing: DRONIO/draw.lua, levels: DRONIO/level1-1.lua
--- and so on, the scene of GUIDE: DRONIO/guide.lua, victory screens: DRONIO/win.lua
+-- and so on, the scene of GUIDE: DRONIO/guide.lua, victory screens: DRONIO/win.lua, color screens: DRONIO/color.lua
 local DIR = "/SCRIPTS/DRONIO/"
 local CONFIG, RECORDS = DIR .. "config.txt", DIR .. "records.txt"
 local TOP = 5 -- records kept
@@ -9,6 +9,8 @@ local LEVELS = { "1-1", "1-2", "1-3", "1-4" }
 
 local function load(name, ...) return assert(loadScript(DIR .. name))(...) end
 
+local onPicture = LCD_W > 212 and load("color.lua") -- goes first: it replaces lcd
+local MID = (LCD_W - 128) // 2 -- the menus are made for 128 px, wider screens have them in the middle
 local Game = load("game.lua")
 local Draw = load("draw.lua", Game)
 local chars = load("sprites.lua")
@@ -18,6 +20,7 @@ local screen, row, sel = nil, 1, 1
 local g, last, lastMorph
 local guide, steps -- the machine that plays itself: in GUIDE and behind the menu
 local input = {}
+local tapX, tapY -- where the finger has just touched the screen, nil = nowhere
 local at, first = 1, 1 -- the level now, the level NEW GAME starts with (DEBUG only)
 -- win = the victory screen, passed = what goes on into the next level, since = when this screen was opened
 local win, results, passed, since
@@ -25,6 +28,17 @@ local whole, place -- whole = this game began at 1-1, place = of the last game i
 
 -- getValue() answers 0 for a switch that does not exist, getFieldInfo() answers nil
 local function exists(name) return getFieldInfo(name) ~= nil end
+
+local MOVE = exists("ail") and "ail" or "ste" -- radios for cars have a wheel
+
+-- the switches are not the same on every radio: SA or the first one turns, SH or the last one before it fires
+local function defaultSwitches()
+  for i = 0, 7 do
+    local up, down = "s" .. string.char(97 + i), "s" .. string.char(104 - i)
+    if not exists(config.morph) and exists(up) then config.morph = up end
+    if not exists(config.fire) and exists(down) then config.fire = down end
+  end
+end
 
 local function loadConfig()
   local f = io.open(CONFIG, "r")
@@ -116,7 +130,7 @@ end
 
 local function startGuide()
   guide = load("guide.lua")
-  steps = guide.steps(string.upper(config.morph), string.upper(config.fire))
+  steps = guide.steps(string.upper(config.morph), string.upper(config.fire), MOVE == "ail" and "RIGHT STICK" or "WHEEL")
   g = Game.new(chars[1], guide.level)
   last = getTime()
   screen = "guide"
@@ -130,15 +144,20 @@ local function frameTime()
   return dt
 end
 
--- draws the rows, moves the cursor, returns true when ENTER is pressed
+-- for the screens that do not fill a wide display
+local function text(x, y, s) lcd.drawText(MID + x, y, s) end
+
+-- draws the rows, moves the cursor, returns true when ENTER is pressed or a row is touched
 local function list(event, rows, x, y)
   if event == EVT_VIRTUAL_NEXT then row = row % #rows + 1 end
   if event == EVT_VIRTUAL_PREV then row = (row - 2) % #rows + 1 end
-  for i, text in ipairs(rows) do
+  local touched = tapY and rows[(tapY - y) // 10] and (tapY - y) // 10
+  row = touched or row
+  for i, s in ipairs(rows) do
     if i == row then lcd.drawText(x, y + i * 10, ">") end
-    lcd.drawText(x + 9, y + i * 10, text)
+    lcd.drawText(x + 9, y + i * 10, s)
   end
-  return event == EVT_VIRTUAL_ENTER
+  return touched or event == EVT_VIRTUAL_ENTER
 end
 
 local function open(name)
@@ -173,15 +192,15 @@ function screens.menu(event)
 end
 
 function screens.records(event)
-  lcd.drawText(43, 0, "RECORDS")
+  text(43, 0, "RECORDS")
   for i = 1, TOP do
     local r, y = results[i], 2 + i * 10
-    lcd.drawText(2, y, i .. ".")
-    if not r then lcd.drawText(16, y, "---")
+    text(2, y, i .. ".")
+    if not r then text(16, y, "---")
     elseif i ~= place or getTime() // 30 % 2 == 0 then -- the last game blinks
-      lcd.drawText(16, y, string.format("%d:%02d.%d", r[1] // 600, r[1] // 10 % 60, r[1] % 10))
-      lcd.drawText(60, y, tostring(r[2]))
-      lcd.drawText(95, y, chars[r[3]].name)
+      text(16, y, string.format("%d:%02d.%d", r[1] // 600, r[1] // 10 % 60, r[1] % 10))
+      text(60, y, tostring(r[2]))
+      text(95, y, chars[r[3]].name)
     end
   end
   if event == EVT_VIRTUAL_EXIT or event == EVT_VIRTUAL_ENTER then open("menu") end
@@ -190,8 +209,8 @@ end
 function screens.guide(event)
   if event == EVT_VIRTUAL_EXIT or event == EVT_VIRTUAL_ENTER then return open("menu") end
   if g.state ~= "play" then
-    lcd.drawText(36, 16, "YOUR TURN!")
-    lcd.drawText(30, 40, "ENTER = MENU")
+    text(36, 16, "YOUR TURN!")
+    text(30, 40, "ENTER = MENU")
     return
   end
   local dt = frameTime()
@@ -202,11 +221,11 @@ function screens.guide(event)
 end
 
 function screens.settings(event)
-  lcd.drawText(42, 0, "SETTINGS")
+  text(42, 0, "SETTINGS")
   local rows = { "TURN: " .. string.upper(config.morph), "FIRE: " .. string.upper(config.fire), "DEBUG: " .. (config.debug and "ON" or "OFF") }
   if config.debug then rows[4] = "START: " .. LEVELS[first] end
   rows[#rows + 1] = "BACK"
-  local enter = list(event, rows, 20, 1)
+  local enter = list(event, rows, MID + 20, 1)
   if enter and row == 1 then config.morph = nextSwitch(config.morph, config.fire) end
   if enter and row == 2 then config.fire = nextSwitch(config.fire, config.morph) end
   if enter and row == 3 then config.debug, first = not config.debug, 1 end
@@ -218,26 +237,29 @@ function screens.settings(event)
 end
 
 function screens.select(event)
+  if tapX then -- the sides change the character, the middle takes it
+    event = tapX < LCD_W // 3 and EVT_VIRTUAL_PREV or tapX > LCD_W * 2 // 3 and EVT_VIRTUAL_NEXT or EVT_VIRTUAL_ENTER
+  end
   if event == EVT_VIRTUAL_NEXT then sel = sel % #chars + 1 end
   if event == EVT_VIRTUAL_PREV then sel = (sel - 2) % #chars + 1 end
   local c = chars[sel]
   local s = Game.stats[c.name]
-  lcd.drawText(0, 0, "SELECT: " .. c.name .. " " .. sel .. "/" .. #chars)
+  text(0, 0, "SELECT: " .. c.name .. " " .. sel .. "/" .. #chars)
   Draw.character(c, getTime() / 100)
-  lcd.drawText(0, 34, "SPEED " .. s.fx .. "  HP " .. s.hp)
-  lcd.drawText(0, 44, string.upper(config.morph) .. " = TURN  " .. string.upper(config.fire) .. " = FIRE")
+  text(0, 34, "SPEED " .. s.fx .. "  HP " .. s.hp)
+  text(0, 44, string.upper(config.morph) .. " = TURN  " .. string.upper(config.fire) .. " = FIRE")
   -- the sticks still drive a real model while the game runs
-  lcd.drawText(0, 55, "TURN RF OFF FIRST!")
+  text(0, 55, "TURN RF OFF FIRST!")
   if event == EVT_VIRTUAL_ENTER then start(first) end
   if event == EVT_VIRTUAL_EXIT then open("menu") end
 end
 
 function screens.intro(event)
-  lcd.drawText(40, 16, "WORLD " .. LEVELS[at])
-  Draw.thing("DRONES", 46, 40)
-  lcd.drawText(53, 34, "x" .. g.drone)
-  Draw.thing("UGVS", 74, 40)
-  lcd.drawText(81, 34, "x" .. g.ugv)
+  text(40, 16, "WORLD " .. LEVELS[at])
+  Draw.thing("DRONES", MID + 46, 40)
+  text(53, 34, "x" .. g.drone)
+  Draw.thing("UGVS", MID + 74, 40)
+  text(81, 34, "x" .. g.ugv)
   if getTime() - since > 150 then
     last, lastMorph = getTime(), getValue(config.morph)
     screen = "play"
@@ -256,7 +278,7 @@ end
 
 function screens.play(event)
   local dt, morph = frameTime(), getValue(config.morph)
-  input.ail, input.thr = stick("ail"), stick("thr")
+  input.ail, input.thr = stick(MOVE), stick("thr")
   input.morph = morph ~= lastMorph or event == EVT_VIRTUAL_ENTER
   input.fire = getValue(config.fire) > 0
   lastMorph = morph
@@ -267,17 +289,23 @@ function screens.play(event)
 end
 
 function screens.over(event)
-  lcd.drawText(28, 8, g.drone == 0 and "NO DRONES LEFT" or "NO UGVS LEFT")
-  lcd.drawText(28, 24, "SCORE " .. g.score)
-  lcd.drawText(28, 42, "ENTER = AGAIN")
+  text(28, 8, g.drone == 0 and "NO DRONES LEFT" or "NO UGVS LEFT")
+  text(28, 24, "SCORE " .. g.score)
+  text(28, 42, "ENTER = AGAIN")
   if event == EVT_VIRTUAL_ENTER then start(first) end
   if event == EVT_VIRTUAL_EXIT then open("menu") end
 end
 
+defaultSwitches()
 loadConfig()
 open("menu")
 
-local function run(event)
+local function run(event, touch)
+  tapX, tapY = nil, nil
+  if touch and event == EVT_TOUCH_TAP and onPicture then
+    tapX, tapY = onPicture(touch.x, touch.y)
+    event = (screen == "menu" or screen == "settings") and 0 or EVT_VIRTUAL_ENTER
+  end
   lcd.clear()
   return screens[screen](event) or 0
 end
