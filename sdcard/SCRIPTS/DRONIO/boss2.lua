@@ -5,6 +5,7 @@ local GROUND = Game.GROUND
 local max, min, abs = math.max, math.min, math.abs
 
 local HELI = { high = 36, low = 50, climb = 40, v = { 35, 40, 50 }, sight = 125, blind = 20, pause = { 2.2, 2, 1.5 }, dmg = 40, launch = 7 }
+Game.POINTS.heli = 2000
 F.KINDS.heli = {
   hp = 9, armor = true, fly = true, y = HELI.high, rx = 17, ry = 8, reach = 200, open = 0, launch = 4,
   shots = 0, ax = -1, ay = 0, bombed = function(f) f.open, f.shots = F.OPEN, 0 end,

@@ -69,7 +69,7 @@ local function sprite(s, sx, sy, moveFrame, t, dir, tilt, squash)
   if s.idle then layer(s, frame(s.idle, t * IDLE), sx, sy, dir, tilt, squash) end
 end
 
--- place = draw1.lua or draw2.lua, what only this world has; shown = its level.city; more = its sprites
+-- place = draw1.lua and so on, what only this world has; shown = its number; more = its sprites
 local place, shown, more
 
 -- a thing of the level: middle at x, bottom at y
@@ -213,18 +213,18 @@ end
 -- text: what to write in the sky, drawn under the machines and shells, so it never hides them
 local function scene(g, cam, text)
   local t = g.t
-  local city = g.level.city or false
-  if shown ~= city then
-    shown, place = city, nil
-    if INK then INK(city and "SMOKE", true) end
-    place = assert(loadScript("/SCRIPTS/DRONIO/draw" .. (city and 2 or 1) .. ".lua"))(Game, M)
+  local world = g.level.world or 1
+  if shown ~= world then
+    shown, place = world, nil
+    place = assert(loadScript("/SCRIPTS/DRONIO/draw" .. world .. ".lua"))(Game, M)
+    if INK then INK(place.sky, true) end
   end
-  if city and INK then place.back(cam) end
   if INK then
-    ink(city and "ROAD" or "EARTH")
+    if place.back then place.back(cam) end
+    ink(place.earth)
     box(0, GROUND, LCD_W, 200) -- down to the end of the screen, however high it is
   end
-  ink(city and "NET" or "GRASS")
+  ink(place.line)
   box(0, GROUND, LCD_W, 1)
   place.ground(cam)
   ink()

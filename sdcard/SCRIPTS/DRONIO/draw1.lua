@@ -4,7 +4,7 @@ local objects = assert(loadScript("/SCRIPTS/DRONIO/objects1.lua"))()
 local TOP, GROUND = Game.TOP, Game.GROUND
 local box, dot, sprite, thing, ink = M.box, M.dot, M.sprite, M.thing, M.ink
 local floor, max, min, abs = math.floor, math.max, math.min, math.abs
-local C = { solid = {}, foe = {} }
+local C = { solid = {}, foe = {}, earth = "EARTH", line = "GRASS" } -- and the names of its colors
 local solid, foe = C.solid, C.foe
 M.use(objects)
 

@@ -1,6 +1,6 @@
 -- Level 2-1: the edge of the city. Roofs, basements, kamikaze UGVs. The format is explained in level1-1.lua.
 return {
-  w = 1560, finish = 1528, city = true, with = "foes2",
+  w = 1560, finish = 1528, world = 2, with = "foes1 foes2",
   solids = {
     { "house", 110, 70, 18 }, { "house", 290, 60, 22 }, { "arch", 430, 70 },
     { "house", 760, 40, 24 }, { "house", 860, 50, 16 }, { "house", 1210, 60, 20 }, { "arch", 1410, 50 },

@@ -1,6 +1,6 @@
 -- Level 2-3: the factory. Bombers above, hunters behind. The format is explained in level1-1.lua.
 return {
-  w = 1760, finish = 1728, city = true, with = "foes2",
+  w = 1760, finish = 1728, world = 2, with = "foes1 foes2",
   solids = {
     { "arch", 230, 60 }, { "wire", 640, 50, 27 }, { "house", 810, 60, 20 }, { "ditch", 940, 34 }, { "arch", 1030, 50 },
     { "house", 1230, 50, 22 }, { "wire", 1390, 60, 27 }, { "wall", 1500, 12, 20, 42 },

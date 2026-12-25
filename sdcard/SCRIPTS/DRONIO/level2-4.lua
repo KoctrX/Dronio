@@ -1,6 +1,6 @@
 -- Level 2-4: the centre of the city, then the helicopter. The format is explained in level1-1.lua.
 return {
-  w = 1960, finish = 1925, city = true, with = "foes2 boss2",
+  w = 1960, finish = 1925, world = 2, with = "foes1 foes2 boss2",
   solids = {
     { "house", 100, 60, 22 }, { "wall", 390, 12, 20, 42 }, { "arch", 560, 60 }, { "ditch", 780, 34 }, { "house", 830, 50, 18 },
     { "arch", 1250, 50 }, { "house", 1490, 40, 24 }, { "bags", 1712, 16, 15 }, { "bags", 1872, 16, 15 },

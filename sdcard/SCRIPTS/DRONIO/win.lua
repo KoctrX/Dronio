@@ -1,5 +1,5 @@
 -- The victory screens, one scene after each level. Loaded when a level is won, freed by the next one.
--- The scenes of world 1 are in win1.lua, of world 2 in win2.lua; W has what they need to draw.
+-- The scenes of world 1 are in win1.lua, of world 2 in win2.lua and so on; W has what they need to draw.
 local Draw, world, chars = ...
 local ink = Draw.ink
 local W = {}

@@ -3,7 +3,7 @@
 -- { "nest", x, y of the roof (nil = on the ground) }. Compare floats only with < and > (see game.lua).
 local Game, F = ...
 local TOP, GROUND = Game.TOP, Game.GROUND
-local KINDS, act = F.KINDS, F.act
+local KINDS, act, POINTS = F.KINDS, F.act, Game.POINTS
 local max, min, abs = math.max, math.min, math.abs
 
 local KAM = { v = 70, dmg = 50 }
@@ -11,9 +11,8 @@ local KAM = { v = 70, dmg = 50 }
 local HUNTER = { v = 1.35, climb = 40, warn = 1.3, wait = 3, back = 50, dmg = 40 }
 local BOMBER = { v = 20, sight = 22, g = 60, pause = 1.6, dmg = 35 }
 local NEST = { sight = 90, pause = 2.2 }
-local BURST = { shots = 5, aim = 0.4, gap = 0.12, v = 150, dmg = 12 }
-F.SHOTS = BURST.shots
 
+POINTS.kam, POINTS.hunter, POINTS.bomber, POINTS.nest = 50, 100, 100, 100
 KINDS.kam = { hp = 1, fly = false }
 KINDS.hunter = { hp = 1, fly = false }
 KINDS.bomber = { hp = 1, fly = true, y = 34, rx = 11, ry = 6, reach = 200 }
@@ -73,22 +72,6 @@ function act.bomber(g, f, dt)
   elseif f.cool <= 0 and g.safe <= 0 and abs(g.x + g.w / 2 - f.x) < BOMBER.sight then
     f.cool = BOMBER.pause
     g.shells[#g.shells + 1] = { x = f.x, y = f.y + 6, vx = 0, vy = 0, g = BOMBER.g, dmg = BOMBER.dmg, from = f, at = "any" }
-  end
-end
-
--- aims from x, y at the place where the machine is now, then shoots there and does not follow it
-function F.burst(g, f, dt, x, y, pause, sees)
-  f.cool = f.cool - dt
-  if f.cool > 0 then return end
-  if f.shots > 0 then
-    f.shots, f.cool = f.shots - 1, BURST.gap
-    if f.shots < 1 then f.cool = pause end
-    g.shells[#g.shells + 1] = { x = x, y = y, vx = f.ax * BURST.v, vy = f.ay * BURST.v, g = 0, dmg = BURST.dmg, from = f, at = "any", fast = true }
-  elseif sees and g.safe <= 0 then
-    local dx, dy = g.x + g.w / 2 - x, g.y + g.h / 2 - y
-    local d = max(1, math.sqrt(dx * dx + dy * dy))
-    f.ax, f.ay, f.shots, f.cool = dx / d, dy / d, BURST.shots, BURST.aim
-    f.dir = dx > 0 and 1 or -1
   end
 end
 

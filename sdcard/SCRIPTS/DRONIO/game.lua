@@ -13,8 +13,7 @@ M.stats = {
   STORK = { fx = 82, fy = 45, drive = 45, hp = 100, k = 2.5 },
 }
 M.STOCK = 3 -- drones and UGVs at the start, and the most one can have
-M.POINTS = { coin = 10, mine = 50, hog = 20, fpv = 75, gun = 100, jam = 100, patrol = 100, boss = 1000,
-  kam = 50, hunter = 100, bomber = 100, nest = 100, heli = 2000 }
+M.POINTS = { coin = 10, mine = 50, gun = 100 } -- the files of the foes add theirs
 M.MORPH = 0.5 -- seconds to turn into the other form
 local GRAVITY = 200
 -- parts of the top speed: slower than TOUCH is harmless, faster than BREAK kills. TOUCH must stay above
@@ -49,7 +48,8 @@ end
 
 -- level.solids: { kind, x, w, h }, what each kind stops:
 -- net: drones, the full height; tree: drones, only the crown; wire: drones, only at the height s[4];
--- hill, bags, house: everything, on the roof of a house one can land and drive;
+-- hill, bags, house: everything, on the roof of a house one can land and drive; barge: like a house, but moves;
+-- bridge: a deck at the height s[4], one can drive on it and fly under it;
 -- wall: everything but the hole between the heights s[4] and s[5]; arch: a house over a passage for UGVs;
 -- ditch: nothing, but a UGV falls into it (see ground())
 local CROWN = { 27, 41 } -- y of the crown
@@ -61,12 +61,13 @@ function M.hill(s, px)
   return s[4] * max(0, min(1, min(px - s[2], s[2] + s[3] - px) / (s[4] * 0.5)))
 end
 
+-- for a box that is somewhere between the left and the right end of s
 local function touches(s, x, y, w, h, form)
-  if x >= s[2] + s[3] or x + w <= s[2] then return false end
   local kind = s[1]
   if kind == "ditch" then return false end
   if kind == "net" then return form == "drone" end
   if kind == "arch" then return form == "drone" or y < GROUND - M.PASSAGE end
+  if kind == "bridge" then return y + h > GROUND - s[4] and y < GROUND - s[4] + 4 end
   if kind == "wall" then return y < s[4] or y + h > s[5] end
   if kind == "wire" then return form == "drone" and y < s[4] + 2 and y + h > s[4] end
   if kind == "tree" then return form == "drone" and y < CROWN[2] and y + h > CROWN[1] end
@@ -90,7 +91,7 @@ local function hits(g, x, y, form, w, h)
   if x < 0 or x + w > g.level.w or y < TOP then return "edge" end
   if y + h > GROUND then return "ground" end
   for _, s in ipairs(g.level.solids) do
-    if touches(s, x, y, w, h, form) then return s end
+    if x < s[2] + s[3] and x + w > s[2] and touches(s, x, y, w, h, form) then return s end
   end
   return body(g.guns, x, y, w, h) or body(g.foes, x, y, w, h)
 end
@@ -105,7 +106,7 @@ end
 -- loads the foes of this level and forgets those of the level before, the radio has little memory
 local loaded
 local function loadFoes(level)
-  local files = level.foes and "foes " .. (level.with or "")
+  local files = level.foes and "foes " .. (level.with or "foes1")
   if files == loaded then return end
   loaded, M.foes = files, nil
   for name in string.gmatch(files or "", "%S+") do
@@ -223,7 +224,7 @@ local function drive(g, inp, dt)
     if g.form == "drone" and g.vy > LANDING and g.calm <= 0 then hurt(g, DRONE_BUMP); g.calm = BUMP_PAUSE end
     -- the last part of a pixel, so that nothing hangs above the ground
     if what == "ground" then g.y = GROUND - g.h
-    elseif what[1] == "house" then g.y = GROUND - what[4] - g.h end
+    elseif what[1] == "house" or what[1] == "barge" or what[1] == "bridge" then g.y = GROUND - what[4] - g.h end
     g.vy = 0
   elseif what then
     g.vy = bump(g, what, g.vy, s.fy)

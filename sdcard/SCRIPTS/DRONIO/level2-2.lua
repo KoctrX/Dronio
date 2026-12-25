@@ -1,6 +1,6 @@
 -- Level 2-2: city blocks. Holes in walls, machine gun nests. The format is explained in level1-1.lua.
 return {
-  w = 1660, finish = 1628, city = true, with = "foes2",
+  w = 1660, finish = 1628, world = 2, with = "foes2",
   solids = {
     { "house", 90, 50, 20 }, { "wall", 210, 12, 18, 42 }, { "bags", 320, 16, 15 }, { "arch", 480, 60 },
     { "house", 800, 70, 22 }, { "wall", 970, 12, 20, 42 }, { "house", 1140, 40, 18 }, { "ditch", 1200, 34 },

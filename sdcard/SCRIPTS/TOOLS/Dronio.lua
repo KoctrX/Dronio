@@ -3,7 +3,7 @@
 -- levels: DRONIO/level1-1.lua and so on, victory screens: DRONIO/win.lua, color screens: DRONIO/color.lua
 local DIR = "/SCRIPTS/DRONIO/"
 local DEADZONE = 60 -- of 1024
-local LEVELS = { "1-1", "1-2", "1-3", "1-4", "2-1", "2-2", "2-3", "2-4" }
+local LEVELS = { "1-1", "1-2", "1-3", "1-4", "2-1", "2-2", "2-3", "2-4", "3-1", "3-2", "3-3", "3-4" }
 
 if LCD_W <= 212 then
   -- These radios have little memory. The first loadScript() of a new file writes a .luac without the names of variables

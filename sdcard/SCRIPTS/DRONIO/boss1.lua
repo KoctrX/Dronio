@@ -4,6 +4,7 @@ local GROUND = Game.GROUND
 local max, abs = math.max, math.abs
 
 local BOSS = { sight = 110, blind = 24, launch = 7, pause = { 1.8, 1.5, 1.2 }, v = 60, g = 20, dmg = 25, low = 15 }
+Game.POINTS.boss = 1000
 F.KINDS.boss = {
   hp = 9, w = 40, h = 22, armor = true, reach = 140, open = 0, launch = 3, ax = -1, ay = 0,
   bombed = function(f, x, y)
