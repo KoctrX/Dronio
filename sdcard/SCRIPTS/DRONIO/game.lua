@@ -1,0 +1,324 @@
+-- Rules and physics of Dronio. No drawing here: draw.lua reads the state that new() returns.
+-- B&W radios have no "table" library, so no table.insert / table.remove.
+local M = { TOP = 9, GROUND = 60 } -- playfield; the HUD is above TOP
+local TOP, GROUND = M.TOP, M.GROUND
+
+-- fx, fy = flying speed, drive = ground speed (px/s), k = how fast the speed follows the stick
+M.stats = {
+  BEE = { fx = 70, fy = 50, drive = 45, hp = 100, k = 4 },
+  DART = { fx = 90, fy = 55, drive = 60, hp = 80, k = 4 },
+  YAGA = { fx = 52, fy = 40, drive = 35, hp = 140, k = 4 },
+  STORK = { fx = 82, fy = 45, drive = 45, hp = 100, k = 2.5 },
+}
+M.STOCK = 3 -- drones and UGVs at the start, and the most one can have
+M.MORPH = 0.5 -- seconds to turn into the other form
+local GRAVITY = 200
+-- parts of the top speed: slower than TOUCH is harmless, faster than BREAK kills. TOUCH must stay above
+-- the speed gained in one frame, otherwise leaning on a wall costs HP
+local TOUCH, BREAK = 0.3, 0.6
+local LANDING = 35 -- px/s
+local DRONE_BUMP, UGV_BUMP, UGV_BUMP_SPEED = 15, 5, 20
+local BUMP_PAUSE, SAFE_TIME, DEAD_TIME = 0.5, 1.5, 0.9 -- seconds
+
+local BOMB = { pause = 1.5, g = 120, blast = 9 }
+local BULLET = { pause = 0.6, speed = 160, range = 70 }
+
+-- air defence: a slow shell far away can be dodged, the burst near the gun can not
+M.FAR, M.NEAR = 80, 45 -- px to the middle of the drone
+M.GUN_HP = 3
+local FAR_SHOT = { v = 60, g = 20, pause = 1.4, dmg = 25 }
+local NEAR_SHOT = { v = 220, g = 0, pause = 0.1, dmg = 34 }
+local GUN_W, GUN_H, MUZZLE = 20, 10, GROUND - 10
+
+local floor, max, min, abs = math.floor, math.max, math.min, math.abs
+
+-- keeps the items for which f(item) is true
+local function filter(list, f)
+  local n = 0
+  for i = 1, #list do
+    local v = list[i]
+    list[i] = nil
+    if f(v) then n = n + 1; list[n] = v end
+  end
+end
+
+-- level.solids: { kind, x, w, h }, what each kind stops:
+-- net: drones, the full height; tree: drones, only the crown; hill, bags: everything
+local CROWN = { 27, 41 } -- y of the crown
+M.CROWN = CROWN
+
+-- height of a hill at px, steep on both sides
+function M.hill(s, px)
+  return s[4] * max(0, min(1, min(px - s[2], s[2] + s[3] - px) / (s[4] * 0.5)))
+end
+
+local function touches(s, x, y, w, h, form)
+  if x >= s[2] + s[3] or x + w <= s[2] then return false end
+  local kind = s[1]
+  if kind == "net" then return form == "drone" end
+  if kind == "tree" then return form == "drone" and y < CROWN[2] and y + h > CROWN[1] end
+  if kind == "hill" then
+    local mid = s[2] + s[3] / 2
+    return y + h > GROUND - M.hill(s, max(x, min(mid, x + w)))
+  end
+  return y + h > GROUND - s[4]
+end
+
+-- what a box at x, y runs into: "edge", "ground", a solid, a gun or nil
+local function hits(g, x, y, form, w, h)
+  if x < 0 or x + w > g.level.w or y < TOP then return "edge" end
+  if y + h > GROUND then return "ground" end
+  for _, s in ipairs(g.level.solids) do
+    if touches(s, x, y, w, h, form) then return s end
+  end
+  for _, u in ipairs(g.guns) do
+    if u.hp > 0 and abs(x + w / 2 - u.x) < (w + GUN_W) / 2 and y + h > GROUND - GUN_H then return u end
+  end
+end
+M.hits = hits
+
+function M.new(char, level)
+  local g = {
+    char = char, stat = M.stats[char.name], level = level, state = "play", t = 0, lost = 0,
+    form = "drone", x = 5, vx = 0, vy = 0,
+    -- one hitbox for both forms, so turning into the other form does not move it
+    w = max(char.drone.w, char.ugv.w), h = max(char.drone.h, char.ugv.h),
+    drone = M.STOCK, ugv = level.ugv or M.STOCK, -- stock
+    face = 1, roll = 0, rotor = 0, morph = 0, denied = 0,
+    calm = 0, safe = 0, dead = 0, cool = 0, -- seconds left: no bump damage, no damage at all, wreck, next shot
+    bombs = {}, bullets = {}, shells = {}, booms = {}, mines = {}, guns = {}, cards = {},
+  }
+  g.y, g.hp = GROUND - g.h, g.stat.hp
+  for i, x in ipairs(level.mines) do g.mines[i] = { x = x } end
+  for i, x in ipairs(level.guns) do g.guns[i] = { x = x, hp = M.GUN_HP, cool = 0, ax = -1, ay = 0, hit = 0 } end
+  for i, c in ipairs(level.cards) do g.cards[i] = { kind = c[1], x = c[2] } end
+  return g
+end
+
+local function boom(g, x, y, size) g.booms[#g.booms + 1] = { x = x, y = y, t = 0, size = size } end
+
+local function die(g)
+  boom(g, g.x + g.w / 2, g.y + g.h / 2, 14)
+  g.hp, g.dead, g.morph, g.lost = 0, DEAD_TIME, 0, g.lost + 1
+  g[g.form] = g[g.form] - 1
+end
+
+local function hurt(g, n)
+  if g.safe > 0 or g.dead > 0 then return end
+  g.hp = g.hp - n
+  if g.hp <= 0 then die(g) end
+end
+
+local function respawn(g)
+  if g.drone == 0 or g.ugv == 0 then g.state = "fail" return end
+  local x = 5
+  for _, s in ipairs(g.level.safe) do if s <= g.x then x = s end end
+  g.x, g.y, g.vx, g.vy = x, GROUND - g.h, 0, 0
+  g.hp, g.safe, g.calm, g.face = g.stat.hp, SAFE_TIME, 0, 1
+  g.bombs, g.bullets, g.shells = {}, {}, {}
+end
+
+-- v = speed into the obstacle, top = the most it could be; returns the speed after the bump
+local function bump(g, what, v, top)
+  local speed = abs(v)
+  if what == "edge" then return 0 end
+  if g.form == "drone" then
+    if speed < top * TOUCH then return 0 end
+    if speed >= top * BREAK then hurt(g, 1000)
+    elseif g.calm <= 0 then hurt(g, DRONE_BUMP); g.calm = BUMP_PAUSE end
+    return -v * 0.6
+  end
+  if speed < UGV_BUMP_SPEED then return 0 end
+  if g.calm <= 0 then hurt(g, UGV_BUMP); g.calm = BUMP_PAUSE end
+  return -v * 0.4
+end
+
+-- moves in steps of at most 1 px, returns what was hit
+local function move(g, dx, dy)
+  local n = math.ceil(max(abs(dx), abs(dy)))
+  for _ = 1, n do
+    local what = hits(g, g.x + dx / n, g.y + dy / n, g.form, g.w, g.h)
+    if what then return what end
+    g.x, g.y = g.x + dx / n, g.y + dy / n
+  end
+end
+
+local function drive(g, inp, dt)
+  local s = g.stat
+  local k, fromX = min(1, s.k * dt), g.x
+  if inp.ail ~= 0 then g.face = inp.ail > 0 and 1 or -1 end
+  if g.form == "drone" then
+    g.vx = g.vx + (inp.ail * s.fx - g.vx) * k
+    g.vy = g.vy + (-inp.thr * s.fy - g.vy) * k
+  else
+    g.vx = g.vx + (inp.ail * s.drive - g.vx) * k
+    g.vy = g.vy + GRAVITY * dt
+  end
+  local what = move(g, g.vx * dt, 0)
+  if what then g.vx = bump(g, what, g.vx, s.fx) end
+  if g.dead > 0 then return end
+
+  what = move(g, 0, g.vy * dt)
+  if what and g.vy > 0 then -- landed on something
+    if g.form == "drone" and g.vy > LANDING and g.calm <= 0 then hurt(g, DRONE_BUMP); g.calm = BUMP_PAUSE end
+    -- the last part of a pixel, so that nothing hangs above the ground
+    if what == "ground" then g.y = GROUND - g.h end
+    g.vy = 0
+  elseif what then
+    g.vy = bump(g, what, g.vy, s.fy)
+  end
+  g.roll = g.roll + (g.x - fromX) * g.face
+  g.rotor = g.rotor + dt
+end
+
+local function turn(g, inp, dt)
+  local other = g.form == "drone" and "ugv" or "drone"
+  local before = g.morph
+  if before == 0 and not inp.morph then return end
+  -- no room for the other form, for example a drone inside a net
+  if (before == 0 or before > M.MORPH / 2) and hits(g, g.x, g.y, other, g.w, g.h) then
+    g.morph, g.denied = 0, 1
+    return
+  end
+  if before == 0 then g.morph = M.MORPH return end
+  g.morph = max(0, before - dt)
+  if before > M.MORPH / 2 and g.morph <= M.MORPH / 2 then g.form = other end
+end
+
+local function shoot(g, inp)
+  if not inp.fire or g.cool > 0 or g.morph > 0 then return end
+  if g.form == "drone" then
+    g.cool = BOMB.pause
+    g.bombs[#g.bombs + 1] = { x = g.x + g.w / 2, y = g.y + g.h, vx = g.vx / 2, vy = max(0, g.vy / 2) }
+  else
+    g.cool = BULLET.pause
+    g.bullets[#g.bullets + 1] = { x = g.x + g.w / 2 + g.face * g.w / 2, y = g.y + g.h - 7, dir = g.face, way = 0 }
+  end
+end
+
+-- moves p by vx, vy in short steps until stop(p) says so; returns true when stopped
+local function fly(p, dt, stop)
+  local n = math.ceil(max(abs(p.vx), abs(p.vy)) * dt / 2)
+  for _ = 1, n do
+    p.x, p.y = p.x + p.vx * dt / n, p.y + p.vy * dt / n
+    if stop(p) then return true end
+  end
+end
+
+local function weapons(g, dt)
+  filter(g.bombs, function(b)
+    b.vy = b.vy + BOMB.g * dt
+    -- a bomb is stopped by all that stops a drone
+    if not fly(b, dt, function(p) return hits(g, p.x - 1, p.y - 1, "drone", 2, 2) end) then return true end
+    boom(g, b.x, b.y, BOMB.blast)
+    if b.y > GROUND - BOMB.blast then
+      for _, m in ipairs(g.mines) do
+        if not m.gone and abs(m.x - b.x) <= BOMB.blast then
+          m.gone = true
+          boom(g, m.x, GROUND - 2, 12)
+        end
+      end
+    end
+  end)
+
+  filter(g.bullets, function(b)
+    b.vx, b.vy = b.dir * BULLET.speed, 0
+    b.way = b.way + BULLET.speed * dt
+    local what
+    fly(b, dt, function(p) what = hits(g, p.x, p.y, "ugv", 1, 1) return what end)
+    if not what then return b.way < BULLET.range end
+    if type(what) == "table" and what.hp then
+      what.hp, what.hit = what.hp - 1, 0.2
+      if what.hp <= 0 then boom(g, what.x, GROUND - 6, 16) end
+    end
+    boom(g, b.x, b.y, 4)
+  end)
+end
+
+local function guns(g, dt)
+  local cx, cy = g.x + g.w / 2, g.y + g.h / 2
+  g.alarm = false
+  for _, u in ipairs(g.guns) do
+    u.hit = max(0, u.hit - dt)
+    local dx, dy = cx - u.x, cy - MUZZLE
+    local d = math.sqrt(dx * dx + dy * dy)
+    if u.hp > 0 and d < M.FAR and g.form == "drone" and g.dead <= 0 then
+      g.alarm = true
+      local near = d < M.NEAR
+      local s = near and NEAR_SHOT or FAR_SHOT
+      -- where the drone will be when the shell gets there
+      local t, tx, ty = d / s.v, nil, nil
+      for _ = 1, 3 do
+        tx = dx + g.vx * t
+        ty = max(TOP + g.h / 2, min(GROUND - g.h / 2, cy + g.vy * t)) - MUZZLE
+        t = max(0.02, math.sqrt(tx * tx + ty * ty) / s.v)
+      end
+      local vx, vy = tx / t, ty / t - s.g * t / 2
+      local v = max(1, math.sqrt(vx * vx + vy * vy))
+      u.ax, u.ay = vx / v, vy / v -- the barrel
+      -- coming near ends the long pause of the far shot, otherwise a fast drone slips through
+      u.cool = min(u.cool - dt, s.pause)
+      if u.cool <= 0 and g.safe <= 0 then
+        u.cool = s.pause
+        g.shells[#g.shells + 1] = { x = u.x, y = MUZZLE, vx = vx, vy = vy, g = s.g, dmg = s.dmg, from = u, fast = near }
+      end
+    end
+  end
+
+  filter(g.shells, function(b)
+    b.vy = b.vy + b.g * dt
+    local hit
+    local stopped = fly(b, dt, function(p)
+      if g.form == "drone" and g.dead <= 0 and p.x > g.x - 1 and p.x < g.x + g.w + 1
+        and p.y > g.y - 1 and p.y < g.y + g.h + 1 then
+        hit = true
+        return true
+      end
+      -- hills and bags give cover; "ugv" because nets and tree crowns do not
+      local what = hits(g, p.x, p.y, "ugv", 1, 1)
+      return what and what ~= b.from and not (what == "edge" and p.y < TOP)
+    end)
+    if hit then hurt(g, b.dmg) end
+    if stopped then boom(g, b.x, b.y, 5) end
+    return not stopped and abs(b.x - b.from.x) < M.FAR + 30
+  end)
+end
+
+local function ground(g)
+  local cx = g.x + g.w / 2
+  local low = g.y + g.h >= GROUND - 1
+  for _, m in ipairs(g.mines) do
+    if low and not m.gone and g.safe <= 0 and abs(m.x - cx) < g.w / 2 then
+      m.gone = true
+      boom(g, m.x, GROUND - 2, 12)
+      hurt(g, 1000)
+      return
+    end
+  end
+  for _, c in ipairs(g.cards) do
+    if not c.gone and g[c.kind] < M.STOCK and abs(c.x - cx) < g.w / 2 + 4 and g.y + g.h > GROUND - 14 then
+      c.gone = true
+      g[c.kind] = g[c.kind] + 1
+    end
+  end
+  if low and cx >= g.level.finish then g.state = "win" end
+end
+
+-- inp: ail, thr = -1..1, morph = pressed now, fire = held; dt in seconds
+function M.update(g, inp, dt)
+  g.t = g.t + dt
+  for _, n in ipairs({ "calm", "safe", "cool", "denied" }) do g[n] = max(0, g[n] - dt) end
+  filter(g.booms, function(b) b.t = b.t + dt return b.t < 0.4 end)
+  if g.dead > 0 then
+    g.dead = g.dead - dt
+    if g.dead <= 0 then respawn(g) end
+  else
+    turn(g, inp, dt)
+    drive(g, inp, dt)
+    if g.dead <= 0 then shoot(g, inp); ground(g) end
+  end
+  weapons(g, dt)
+  guns(g, dt)
+end
+
+return M
