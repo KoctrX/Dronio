@@ -4,6 +4,7 @@ local S = ...
 local Game, Draw = S.Game, S.Draw
 local CONFIG = "/SCRIPTS/DRONIO/config.txt"
 local MID = (LCD_W - 128) // 2 -- the menus are made for 128 px, wider screens have them in the middle
+local LOGO = S.load("logo.lua").LOGO
 local config = S.config
 local screen, row = nil, 1
 local g, last, results, saved -- saved = where the last game stopped
@@ -80,12 +81,24 @@ local function background(g) Draw.scene(g, math.floor(g.x) - 70) end
 -- where the sticks are, left and right, in the corner of the HUD; alone = the left one does everything
 local function sticks(thr, ail, alone)
   local x = LCD_W - 22
+  Draw.up(Draw.UP)
   lcd.drawFilledRectangle(x, 0, 22, 9, ERASE)
   lcd.drawRectangle(x + 1, 0, 9, 9, FORCE)
   lcd.drawRectangle(x + 12, 0, 9, 9, FORCE)
   local side = math.floor(ail * 2 + 0.5)
   Draw.box(x + 4 + (alone and side or 0), 3 - math.floor(thr * 2 + 0.5), 3, 3)
   Draw.box(x + 15 + (alone and 0 or side), 3, 3, 3)
+  Draw.up(0)
+end
+
+-- the title: right of the menu, above the drone, in the middle of the sky that is there
+local function title()
+  Draw.up(Draw.UP // 2)
+  lcd.drawFilledRectangle(61, 0, LCD_W - 61, 13, ERASE)
+  Draw.ink(S.chars[S.sel].name)
+  Draw.sprite(LOGO, 61 + (LCD_W - 61 - LOGO.w) // 2, 1)
+  Draw.ink()
+  Draw.up(0)
 end
 
 -- both forms of a character, for the screen where one is chosen
@@ -136,8 +149,8 @@ function screens.menu(event)
   lcd.drawFilledRectangle(0, 0, 61, Game.GROUND, ERASE) -- the scene goes behind the menu
   local rows = { "NEW GAME", "GUIDE", "RECORDS", "SETTINGS", "EXIT" }
   if saved then rows = { "CONTINUE", "NEW GAME", "GUIDE", "RECORDS", "SETTINGS", "EXIT" } end
-  if not saved then lcd.drawText(11, 1, "DRONIO") end -- with CONTINUE there is no place for the title
-  local what = list(event, rows, 2, saved and -5 or 1) and rows[row]
+  title()
+  local what = list(event, rows, 2, -5) and rows[row]
   if event == EVT_VIRTUAL_EXIT or what == "EXIT" then return 1 end
   if what == "CONTINUE" then
     S.sel = saved.sel

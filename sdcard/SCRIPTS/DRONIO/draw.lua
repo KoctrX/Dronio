@@ -10,6 +10,9 @@ local ROTOR, IDLE = 14, 3 -- frames per second
 local WHEEL = 2 -- px driven per wheel frame
 local TILT = 5 -- px between nose and tail at full speed
 
+-- on color screens the HUD goes to the top of the glass, not of the picture
+local UP, up = INK and lcd.UP or 0, INK and lcd.up or ink
+
 local floor, max, min, abs, sin, byte = math.floor, math.max, math.min, math.abs, math.sin, string.byte
 local drawLine = lcd.drawLine
 
@@ -198,6 +201,7 @@ end
 local CARD = { drone = "DRONES", ugv = "UGVS", fix = "FIX" }
 
 local function hud(g)
+  up(UP)
   lcd.drawRectangle(0, 0, 30, 7, FORCE)
   ink("HP")
   box(2, 2, math.ceil(26 * max(0, g.hp) / g.stat.hp), 3)
@@ -208,6 +212,8 @@ local function hud(g)
   end
   local score = tostring(g.score)
   lcd.drawText(LCD_W - #score * 5, 1, score, SMLSIZE)
+  if g.alarm and floor(g.t * 6) % 2 == 0 then lcd.drawText(87, 0, "!") end
+  up(0)
 end
 
 -- text: what to write in the sky, drawn under the machines and shells, so it never hides them
@@ -237,8 +243,10 @@ local function scene(g, cam, text)
     ink()
   end
   if text then
+    up(UP)
     lcd.drawFilledRectangle(0, TOP, #text * 5, 7, ERASE)
     lcd.drawText(1, TOP, text, SMLSIZE)
+    up(0)
   end
 
   for _, m in ipairs(g.mines) do mine(m, m.x - cam, t) end
@@ -305,7 +313,6 @@ function M.play(g, dt, debug)
   if g.alarm and floor(t * 6) % 2 == 0 then
     local x = floor(g.x) - cam + g.w // 2
     if g.y > TOP + 8 then lcd.drawText(x, floor(g.y) - 9, "!") end
-    lcd.drawText(87, 0, "!")
   end
 end
 
@@ -319,6 +326,6 @@ function M.forget()
 end
 
 -- for win.lua and the menus
-M.sprite, M.thing, M.box, M.dot, M.wreck, M.ink, M.scene = sprite, thing, box, dot, wreck, ink, scene
+M.sprite, M.thing, M.box, M.dot, M.wreck, M.ink, M.scene, M.up, M.UP = sprite, thing, box, dot, wreck, ink, scene, up, UP
 
 return M

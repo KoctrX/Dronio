@@ -3,7 +3,8 @@
 -- The firmware starts every script with fresh globals, so nothing is left for other scripts.
 local real, W, H = lcd, LCD_W, LCD_H
 local S = math.min(W // 128, H // 64)
-local X, Y = W % S // 2, (H - 64 * S) // 2 -- the picture is in the middle, sky above it, earth below
+local LEFT, MIDDLE = W % S // 2, (H - 64 * S) // 2 -- the picture is in the middle, sky above it, earth below
+local X, Y = LEFT, MIDDLE
 
 local function rgb(c) return real.RGB(c >> 16, c >> 8 & 255, c & 255) end
 local SKY, INK_COLOR = rgb(0xBFE3F5), rgb(0x16242C)
@@ -38,6 +39,9 @@ end
 FORCE, ERASE = 0, 1 -- color radios do not have them
 LCD_W, LCD_H = W // S, 64
 lcd = {
+  -- the sky above the picture: how many px of it are free, and what is drawn next goes n px higher, 1 px off the edge
+  UP = MIDDLE // S - 1,
+  up = function(n) X, Y = n > 0 and LEFT + S or LEFT, MIDDLE - n * S end,
   clear = function() real.clear(sky) end,
   drawFilledRectangle = fill,
   drawPoint = function(x, y) fill(x, y, 1, 1) end,
@@ -66,4 +70,4 @@ function INK(name, back)
 end
 
 -- a place on the glass -> the same place in the picture
-return function(x, y) return (x - X) // S, (y - Y) // S end
+return function(x, y) return (x - LEFT) // S, (y - MIDDLE) // S end
