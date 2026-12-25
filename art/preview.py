@@ -39,7 +39,7 @@ LCD, INK, S = (196, 208, 200), (20, 28, 32), 9
 names = [n.split()[0] for n in sprites if n.endswith(" drone")]
 objects = [n for n in sprites if n.endswith(" obj")]
 cw, ch = 28 * S, 17 * S
-img = Image.new("RGB", (cw * 4 + 30, 40 + ch * 2 + 420), (245, 245, 245))
+img = Image.new("RGB", (cw * 4 + 30, 40 + ch * 2 + 330), (245, 245, 245))
 d = ImageDraw.Draw(img)
 
 def blit(rows, ox, oy, s):
@@ -65,6 +65,7 @@ for n in objects:
     blit(rows, x, y + 25, 6)
     x += max(len(rows[0]) * 6, 45) + 14
 img.save(here / "preview.png")
+img.crop((0, 0, img.width, 40 + ch * 2)).save(here / "heroes.png")  # for README, without the foes
 
 # sprites.lua: every horizontal run of black pixels is 3 bytes (x, y, length)
 def runs(rows):
