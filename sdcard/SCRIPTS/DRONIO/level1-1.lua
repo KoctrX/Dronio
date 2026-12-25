@@ -1,7 +1,7 @@
 -- Level 1-1: field and tree line. x grows to the right, everything stands on the ground.
 return {
   w = 1430, finish = 1398,
-  -- kind, x, width, height (nets, trees and ditches have none, wires: y)
+  -- kind, x, width, height (nets, trees, arches and ditches have none, wires: y, walls: y of both ends of the hole)
   solids = {
     { "tree", 90, 24 }, { "bags", 160, 24, 15 },
     { "net", 270, 60 },
@@ -11,6 +11,7 @@ return {
   },
   mines = { 400, 550, 1196 },
   guns = { 760, 1040, 1340 },
+  -- a card or a foe that stands on a roof has the y of the roof as the third number
   cards = { { "drone", 505 }, { "ugv", 900 }, { "fix", 1115 } },
   -- x and y of the first coin, how many
   coins = { { 40, 30, 4 }, { 156, 24, 4 }, { 278, 54, 6 }, { 448, 24, 5 }, { 640, 35, 4 }, { 690, 54, 3 }, { 975, 50, 3 }, { 1220, 54, 5 } },

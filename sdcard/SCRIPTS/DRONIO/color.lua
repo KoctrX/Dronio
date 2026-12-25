@@ -12,10 +12,12 @@ local colors = {
   EARTH = 0x8A6A45, GRASS = 0x2F7A2A, TREE = 0x2F6B2A, BUSH = 0x3C8A34, HILL = 0x8A6A45, WATER = 0x1F6FC0,
   NET = 0x4E5B63, BAG = 0x7A5A2C, WRECK = 0x3A3A3A, COIN = 0xC98200, FIX = 0xD0201A, FLAG = 0xD0201A,
   GUN = 0x7A2430, FPV = 0x7A2430, JAM = 0x7A2430, PATROL = 0x7A2430, BOSS = 0x7A2430, SHELL = 0xD0201A,
+  SMOKE = 0xD9D2C6, ROAD = 0x6B6E73, FAR = 0xBDB6AB, BRICK = 0xB9896B, CAR = 0x5A4A40, RUBBLE = 0x7D7466,
+  KAM = 0x7A2430, HUNTER = 0x7A2430, BOMBER = 0x7A2430, NEST = 0x7A2430, HELI = 0x5E1C28,
   HP = 0x1E8A3C, FIRE = 0xD84A00,
 }
 for name, c in pairs(colors) do colors[name] = rgb(c) end
-local ink = INK_COLOR
+local ink, sky = INK_COLOR, SKY
 
 -- the biggest fonts that are not bigger than the letters of the small screens: 6x8 px, SMLSIZE = 5x7 px
 local function font(w, h)
@@ -28,13 +30,13 @@ end
 local normal, small = font(6, 8), font(5, 7)
 
 local function fill(x, y, w, h, flags)
-  real.drawFilledRectangle(X + x * S, Y + y * S, w * S, h * S, flags == ERASE and SKY or ink)
+  real.drawFilledRectangle(X + x * S, Y + y * S, w * S, h * S, flags == ERASE and sky or ink)
 end
 
 FORCE, ERASE = 0, 1 -- color radios do not have them
 LCD_W, LCD_H = W // S, 64
 lcd = {
-  clear = function() real.clear(SKY) end,
+  clear = function() real.clear(sky) end,
   drawFilledRectangle = fill,
   drawPoint = function(x, y) fill(x, y, 1, 1) end,
   drawLine = function(x1, y1, x2, y2, pattern) -- x1 <= x2, y1 <= y2, never diagonal
@@ -54,7 +56,12 @@ lcd = {
 }
 
 -- the color of everything that is drawn next, by name; without a name = the usual dark one
-function INK(name) ink = colors[name] or INK_COLOR end
+-- back = it is the color of the sky, paints the screen
+function INK(name, back)
+  if not back then ink = colors[name] or INK_COLOR return end
+  sky = colors[name] or SKY
+  real.clear(sky)
+end
 
 -- a place on the glass -> the same place in the picture
 return function(x, y) return (x - X) // S, (y - Y) // S end

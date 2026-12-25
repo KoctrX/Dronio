@@ -13,7 +13,8 @@ M.stats = {
   STORK = { fx = 82, fy = 45, drive = 45, hp = 100, k = 2.5 },
 }
 M.STOCK = 3 -- drones and UGVs at the start, and the most one can have
-M.POINTS = { coin = 10, mine = 50, hog = 20, fpv = 75, gun = 100, jam = 100, patrol = 100, boss = 1000 }
+M.POINTS = { coin = 10, mine = 50, hog = 20, fpv = 75, gun = 100, jam = 100, patrol = 100, boss = 1000,
+  kam = 50, hunter = 100, bomber = 100, nest = 100, heli = 2000 }
 M.MORPH = 0.5 -- seconds to turn into the other form
 local GRAVITY = 200
 -- parts of the top speed: slower than TOUCH is harmless, faster than BREAK kills. TOUCH must stay above
@@ -48,9 +49,12 @@ end
 
 -- level.solids: { kind, x, w, h }, what each kind stops:
 -- net: drones, the full height; tree: drones, only the crown; wire: drones, only at the height s[4];
--- hill, bags: everything; ditch: nothing, but a UGV falls into it (see ground())
+-- hill, bags, house: everything, on the roof of a house one can land and drive;
+-- wall: everything but the hole between the heights s[4] and s[5]; arch: a house over a passage for UGVs;
+-- ditch: nothing, but a UGV falls into it (see ground())
 local CROWN = { 27, 41 } -- y of the crown
 M.CROWN = CROWN
+M.PASSAGE = 17 -- height of the passage under an arch
 
 -- height of a hill at px, steep on both sides
 function M.hill(s, px)
@@ -62,6 +66,8 @@ local function touches(s, x, y, w, h, form)
   local kind = s[1]
   if kind == "ditch" then return false end
   if kind == "net" then return form == "drone" end
+  if kind == "arch" then return form == "drone" or y < GROUND - M.PASSAGE end
+  if kind == "wall" then return y < s[4] or y + h > s[5] end
   if kind == "wire" then return form == "drone" and y < s[4] + 2 and y + h > s[4] end
   if kind == "tree" then return form == "drone" and y < CROWN[2] and y + h > CROWN[1] end
   if kind == "hill" then
@@ -71,10 +77,11 @@ local function touches(s, x, y, w, h, form)
   return y + h > GROUND - s[4]
 end
 
--- guns and foes that stand in the way; a flying foe has no w
+-- guns and foes that stand in the way; a flying foe has no w, base = the roof it stands on
 local function body(list, x, y, w, h)
   for _, u in ipairs(list) do
-    if u.hp > 0 and u.w and abs(x + w / 2 - u.x) < (w + u.w) / 2 and y + h > GROUND - u.h then return u end
+    local base = u.base or GROUND
+    if u.hp > 0 and u.w and abs(x + w / 2 - u.x) < (w + u.w) / 2 and y + h > base - u.h and y < base then return u end
   end
 end
 
@@ -95,8 +102,22 @@ function M.carry(g)
     allLost = g.allLost + g.lost, allCoins = g.allCoins + g.coins, allTotal = g.allTotal + #g.coinx }
 end
 
+-- loads the foes of this level and forgets those of the level before, the radio has little memory
+local loaded
+local function loadFoes(level)
+  local files = level.foes and "foes " .. (level.with or "")
+  if files == loaded then return end
+  loaded, M.foes = files, nil
+  for name in string.gmatch(files or "", "%S+") do
+    M.foes = assert(loadScript("/SCRIPTS/DRONIO/" .. name .. ".lua"))(M, M.foes) or M.foes
+  end
+end
+
+-- frees the foes, nothing of them is needed in the menus
+function M.forget() loadFoes({}) end
+
 function M.new(char, level, carry)
-  if level.foes and not M.foes then M.foes = assert(loadScript("/SCRIPTS/DRONIO/foes.lua"))(M) end
+  loadFoes(level)
   local g = {
     char = char, stat = M.stats[char.name], level = level, state = "play", t = 0, lost = 0,
     form = "drone", x = 5, vx = 0, vy = 0,
@@ -112,13 +133,13 @@ function M.new(char, level, carry)
   }
   g.y, g.hp = GROUND - g.h, g.stat.hp
   for k, v in pairs(carry or {}) do g[k] = v end
-  for _, f in ipairs(g.foes) do if f.kind == "boss" then g.boss = f end end
+  for _, f in ipairs(g.foes) do if f.open then g.boss = f end end
   for _, c in ipairs(level.coins or {}) do -- x and y of the first one, how many
     for i = 0, c[3] - 1 do g.coinx[#g.coinx + 1], g.coiny[#g.coiny + 1] = c[1] + i * 9, c[2] end
   end
   for i, x in ipairs(level.mines) do g.mines[i] = { x = x } end
   for i, x in ipairs(level.guns) do g.guns[i] = { kind = "gun", x = x, w = GUN_W, h = GUN_H, hp = M.GUN_HP, cool = 0, ax = -1, ay = 0, hit = 0 } end
-  for i, c in ipairs(level.cards) do g.cards[i] = { kind = c[1], x = c[2] } end
+  for i, c in ipairs(level.cards) do g.cards[i] = { kind = c[1], x = c[2], y = c[3] or GROUND } end
   return g
 end
 
@@ -127,7 +148,7 @@ local function boom(g, x, y, size) g.booms[#g.booms + 1] = { x = x, y = y, t = 0
 local function kill(g, u)
   u.hp = 0
   g.score = g.score + M.POINTS[u.kind]
-  boom(g, u.x, u.w and GROUND - u.h // 2 or u.y, max(16, u.w or 0))
+  boom(g, u.x, u.w and (u.base or GROUND) - u.h // 2 or u.y, max(16, u.w or 0))
 end
 
 local function die(g)
@@ -201,7 +222,8 @@ local function drive(g, inp, dt)
   if what and g.vy > 0 then -- landed on something
     if g.form == "drone" and g.vy > LANDING and g.calm <= 0 then hurt(g, DRONE_BUMP); g.calm = BUMP_PAUSE end
     -- the last part of a pixel, so that nothing hangs above the ground
-    if what == "ground" then g.y = GROUND - g.h end
+    if what == "ground" then g.y = GROUND - g.h
+    elseif what[1] == "house" then g.y = GROUND - what[4] - g.h end
     g.vy = 0
   elseif what then
     g.vy = bump(g, what, g.vy, s.fy)
@@ -249,7 +271,7 @@ local function weapons(g, dt)
   filter(g.bombs, function(b)
     b.vy = b.vy + BOMB.g * dt
     -- a bomb is stopped by all that stops a drone
-    if not fly(b, dt, function(p) return hits(g, p.x - 1, p.y - 1, "drone", 2, 2) end) then return true end
+    if not fly(b, dt, function(p) return hits(g, p.x - 1, p.y - 1, "drone", 2, 2) or #g.foes > 0 and M.foes.at(g, p.x, p.y) end) then return true end
     boom(g, b.x, b.y, BOMB.blast)
     if b.y > GROUND - BOMB.blast then
       for _, m in ipairs(g.mines) do
@@ -320,7 +342,7 @@ local function guns(g, dt)
     b.vy = b.vy + b.g * dt
     local hit
     local stopped = fly(b, dt, function(p)
-      if g.form == (b.at or "drone") and g.dead <= 0 and p.x > g.x - 1 and p.x < g.x + g.w + 1
+      if (b.at == "any" or g.form == (b.at or "drone")) and g.dead <= 0 and p.x > g.x - 1 and p.x < g.x + g.w + 1
         and p.y > g.y - 1 and p.y < g.y + g.h + 1 then
         hit = true
         return true
@@ -331,7 +353,7 @@ local function guns(g, dt)
     end)
     if hit then hurt(g, b.dmg) end
     if stopped then boom(g, b.x, b.y, 5) end
-    return not stopped and abs(b.x - b.from.x) < (b.from.kind == "boss" and 140 or M.FAR + 30)
+    return not stopped and abs(b.x - b.from.x) < (b.from.reach or M.FAR + 30)
   end)
 end
 
@@ -355,7 +377,7 @@ local function ground(g)
     end
   end
   for _, c in ipairs(g.cards) do
-    if not c.gone and abs(c.x - cx) < g.w / 2 + 4 and g.y + g.h > GROUND - 14 then c.gone = take(g, c.kind) end
+    if not c.gone and abs(c.x - cx) < g.w / 2 + 4 and g.y + g.h > c.y - 14 and g.y < c.y then c.gone = take(g, c.kind) end
   end
   for i, x in ipairs(g.coinx) do
     if x and abs(x - cx) < g.w / 2 + 3 and g.coiny[i] > g.y - 3 and g.coiny[i] < g.y + g.h + 3 then
