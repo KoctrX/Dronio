@@ -92,7 +92,7 @@ scenes[4] = function(c, t)
   firework(108, 17, t - 2.7)
 end
 
--- n = number of the level, r = what to write: time, coins, total, lost, score
+-- n = number of the level, r = what to write: time, coins, total, lost, score, place in the records or nil
 function W.draw(n, title, c, t, r)
   scenes[n](c, t)
   box(0, LAND, LCD_W, 1)
@@ -103,6 +103,7 @@ function W.draw(n, title, c, t, r)
   lcd.drawText(66, 43, "COINS " .. floor(r.coins * p) .. "/" .. r.total, SMLSIZE)
   lcd.drawText(2, 50, "LOST " .. r.lost, SMLSIZE)
   lcd.drawText(66, 50, "SCORE " .. floor(r.score * p), SMLSIZE)
+  if r.place and t > 3 then lcd.drawText(100, 57, "TOP " .. r.place, SMLSIZE) end
   if t > 3 and t % 1 < 0.7 then lcd.drawText(39, 57, "PRESS ENTER", SMLSIZE) end
 end
 

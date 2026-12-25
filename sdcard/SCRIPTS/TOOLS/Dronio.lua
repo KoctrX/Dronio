@@ -2,7 +2,8 @@
 -- Menus and settings. Rules: DRONIO/game.lua, drawing: DRONIO/draw.lua, levels: DRONIO/level1-1.lua
 -- and so on, the scene of GUIDE: DRONIO/guide.lua, victory screens: DRONIO/win.lua
 local DIR = "/SCRIPTS/DRONIO/"
-local CONFIG = DIR .. "config.txt"
+local CONFIG, RECORDS = DIR .. "config.txt", DIR .. "records.txt"
+local TOP = 5 -- records kept
 local DEADZONE = 60 -- of 1024
 local LEVELS = { "1-1", "1-2", "1-3", "1-4" }
 
@@ -18,7 +19,9 @@ local g, last, lastMorph
 local guide, steps -- the machine that plays itself: in GUIDE and behind the menu
 local input = {}
 local at, first = 1, 1 -- the level now, the level NEW GAME starts with (DEBUG only)
-local win, results, passed, since -- passed = what goes on into the next level; win = the victory screen, since = when this screen was opened
+-- win = the victory screen, passed = what goes on into the next level, since = when this screen was opened
+local win, results, passed, since
+local whole, place -- whole = this game began at 1-1, place = of the last game in the records
 
 -- getValue() answers 0 for a switch that does not exist, getFieldInfo() answers nil
 local function exists(name) return getFieldInfo(name) ~= nil end
@@ -41,6 +44,33 @@ local function saveConfig()
   io.close(f)
 end
 
+-- the fastest times through the whole world: { tenths of a second, score, number of the character }
+local function loadRecords()
+  local list, f = {}, io.open(RECORDS, "r")
+  if not f then return list end
+  local text = io.read(f, 200) or ""
+  io.close(f)
+  for t, score, c in string.gmatch(text, "(%d+) (%d+) (%d+)\n") do
+    c = tonumber(c)
+    if chars[c] and #list < TOP then list[#list + 1] = { tonumber(t), tonumber(score), c } end
+  end
+  return list
+end
+
+-- puts the game into the records; returns its place, nil = not among the best
+local function addRecord(t, score, c)
+  local list, n = loadRecords(), 1
+  while list[n] and (list[n][1] < t or list[n][1] == t and list[n][2] >= score) do n = n + 1 end
+  if n > TOP then return end
+  for i = math.min(#list, TOP - 1), n, -1 do list[i + 1] = list[i] end
+  list[n] = { t, score, c }
+  local f = io.open(RECORDS, "w")
+  if not f then return end
+  for _, r in ipairs(list) do io.write(f, r[1] .. " " .. r[2] .. " " .. r[3] .. "\n") end
+  io.close(f)
+  return n
+end
+
 -- the next switch this radio has, except the one that is already taken
 local function nextSwitch(now, taken)
   local n = string.byte(now, 2) - 97
@@ -60,6 +90,7 @@ end
 -- carry = what the level before leaves, nil = a new game
 local function start(level, carry)
   at, g, win, results = level, nil, nil, nil
+  if not carry then whole = level == 1 end
   collectgarbage() -- the old level must be gone before the new one is loaded
   g = Game.new(chars[sel], load("level" .. LEVELS[at] .. ".lua"), carry)
   since = getTime()
@@ -71,6 +102,8 @@ local function startWin()
   passed = all
   if at == #LEVELS then
     results = { time = all.allTime, coins = all.allCoins, total = all.allTotal, lost = all.allLost, score = g.score }
+    place = whole and addRecord(math.floor(all.allTime * 10), g.score, sel) or nil
+    results.place = place
   else
     results = { time = g.t, coins = g.coins, total = #g.coinx, lost = g.lost, score = g.score }
   end
@@ -110,6 +143,7 @@ end
 
 local function open(name)
   screen, row, guide, steps, win = name, 1, nil, nil, nil -- the rest of the memory is for the level
+  if name == "records" then results = loadRecords() end
   if name == "menu" then
     guide = load("guide.lua")
     steps = guide.loopSteps
@@ -128,11 +162,29 @@ function screens.menu(event)
   guide.loopBack(g)
   Draw.background(g)
   lcd.drawFilledRectangle(0, 0, 61, Game.GROUND, ERASE) -- the scene goes behind the menu
-  lcd.drawText(11, 2, "DRONIO")
-  local enter = list(event, { "NEW GAME", "GUIDE", "SETTINGS", "EXIT" }, 2, 4)
-  if event == EVT_VIRTUAL_EXIT or enter and row == 4 then return 1 end
+  lcd.drawText(11, 1, "DRONIO")
+  local enter = list(event, { "NEW GAME", "GUIDE", "RECORDS", "SETTINGS", "EXIT" }, 2, 1)
+  if event == EVT_VIRTUAL_EXIT or enter and row == 5 then return 1 end
   if enter and row == 2 then startGuide()
-  elseif enter then open(row == 1 and "select" or "settings") end
+  elseif enter then
+    place = nil
+    open(row == 1 and "select" or row == 3 and "records" or "settings")
+  end
+end
+
+function screens.records(event)
+  lcd.drawText(43, 0, "RECORDS")
+  for i = 1, TOP do
+    local r, y = results[i], 2 + i * 10
+    lcd.drawText(2, y, i .. ".")
+    if not r then lcd.drawText(16, y, "---")
+    elseif i ~= place or getTime() // 30 % 2 == 0 then -- the last game blinks
+      lcd.drawText(16, y, string.format("%d:%02d.%d", r[1] // 600, r[1] // 10 % 60, r[1] % 10))
+      lcd.drawText(60, y, tostring(r[2]))
+      lcd.drawText(95, y, chars[r[3]].name)
+    end
+  end
+  if event == EVT_VIRTUAL_EXIT or event == EVT_VIRTUAL_ENTER then open("menu") end
 end
 
 function screens.guide(event)
@@ -197,7 +249,7 @@ function screens.win(event)
   local t = (getTime() - since) / 100
   win.draw(at, at == #LEVELS and "WORLD 1 CLEAR!" or LEVELS[at] .. " CLEAR!", chars[sel], t, results)
   if event == EVT_VIRTUAL_ENTER and t > 1 then
-    if at < #LEVELS then start(at + 1, passed) else open("menu") end
+    if at < #LEVELS then start(at + 1, passed) else open("records") end
   end
   if event == EVT_VIRTUAL_EXIT then open("menu") end
 end
