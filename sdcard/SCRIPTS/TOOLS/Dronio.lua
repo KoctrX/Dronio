@@ -6,13 +6,11 @@ local DEADZONE = 60 -- of 1024
 local LEVELS = { "1-1", "1-2", "1-3", "1-4", "2-1", "2-2", "2-3", "2-4" }
 
 if LCD_W <= 212 then
-  -- The first loadScript() of a file keeps the names of all variables and the line numbers, and writes a .luac
-  -- without them. The second one reads that .luac, which takes 30% less memory: these radios have little.
-  local real = loadScript
-  function loadScript(path)
-    real(path)
-    collectgarbage()
-    return real(path)
+  -- These radios have little memory. The first loadScript() of a new file writes a .luac without the names of variables
+  -- and the line numbers, the next one reads it: 30% smaller. Compiling needs the most memory, so it is all done here,
+  -- while there is nothing else; that is why the first start takes a few seconds.
+  for name in dir("/SCRIPTS/DRONIO") do
+    if string.find(name, "%.lua$") and name ~= "color.lua" then loadScript(DIR .. name) collectgarbage() end
   end
 end
 
@@ -22,11 +20,10 @@ local onPicture = LCD_W > 212 and load("color.lua") -- goes first: it replaces l
 local MID = (LCD_W - 128) // 2 -- the menus are made for 128 px, wider screens have them in the middle
 local Game = load("game.lua")
 local Draw = load("draw.lua", Game)
-local chars = load("sprites.lua")
 
--- what the menus know too: sel = number of the character, first = the level NEW GAME starts with (DEBUG only),
--- place = of the last game in the records, config = settings, start = starts a level
-local S = { Game = Game, Draw = Draw, chars = chars, LEVELS = LEVELS, load = load, sel = 1, first = 1 }
+-- what the menus know too: chars = the characters (nil while a level is on), sel = number of the character, first = the level NEW GAME starts with (DEBUG only),
+-- place = of the last game in the records, config = settings, start = starts a level, LEFT = there is a second stick
+local S = { Game = Game, Draw = Draw, LEVELS = LEVELS, load = load, sel = 1, first = 1 }
 local menu -- nil while a level is on
 local screen, g, last, lastMorph
 local input = {}
@@ -36,7 +33,7 @@ local win, results, passed, since
 local whole -- this game began at 1-1
 
 local MOVE = getFieldInfo("ail") and "ail" or "ste" -- radios for cars have a wheel
-S.MOVE = MOVE
+S.MOVE, S.LEFT = MOVE, MOVE == "ail" and getFieldInfo("rud") ~= nil
 
 local function stick(name)
   local v = getValue(name)
@@ -44,12 +41,12 @@ local function stick(name)
   return v / 1024
 end
 
--- carry = what the level before leaves, nil = a new game
-local function start(level, carry)
-  at, g, win, results, menu = level, nil, nil, nil, nil
-  if not carry then whole = level == 1 end
+-- carry = what the level before leaves, nil = a new game; all = this game began at 1-1 (only for CONTINUE)
+local function start(level, carry, all)
+  at, g, win, results, menu, passed, S.chars = level, nil, nil, nil, nil, carry, nil
+  if not carry then whole = level == 1 elseif all ~= nil then whole = all end
   collectgarbage() -- the old level must be gone before the new one is loaded
-  g = Game.new(chars[S.sel], load("level" .. LEVELS[at] .. ".lua"), carry)
+  g = Game.new(load("sprites.lua")[S.sel], load("level" .. LEVELS[at] .. ".lua"), carry)
   since = getTime()
   screen = "intro"
 end
@@ -60,8 +57,15 @@ local function open(name)
   Game.forget()
   Draw.forget()
   collectgarbage()
+  S.chars = S.chars or load("sprites.lua")
   menu = load("menu.lua", S)
   menu.open(name)
+end
+
+-- the next frame goes on from here
+local function resume()
+  last, lastMorph = getTime(), getValue(S.config.morph)
+  screen = "play"
 end
 
 local function startWin()
@@ -69,8 +73,6 @@ local function startWin()
   passed = all
   if at % 4 == 0 then -- the end of a world: all that was played so far
     results = { time = all.allTime, coins = all.allCoins, total = all.allTotal, lost = all.allLost, score = g.score }
-    S.place = whole and at == #LEVELS and load("records.lua", chars).add(math.floor(all.allTime * 10), g.score, S.sel) or nil
-    results.place = S.place
   else
     results = { time = g.t, coins = g.coins, total = #g.coinx, lost = g.lost, score = g.score }
   end
@@ -78,7 +80,15 @@ local function startWin()
   Game.forget()
   Draw.forget()
   collectgarbage()
-  win = load("win.lua", Draw, (at - 1) // 4 + 1, chars)
+  S.chars = load("sprites.lua")
+  local save = load("save.lua")
+  if at < #LEVELS then save.save(at + 1, S.sel, whole, all)
+  else
+    save.clear()
+    S.place = whole and load("records.lua", #S.chars).add(math.floor(all.allTime * 10), all.score, S.sel) or nil
+    results.place = S.place
+  end
+  win = load("win.lua", Draw, (at - 1) // 4 + 1, S.chars)
   since = getTime()
   screen = "win"
 end
@@ -94,16 +104,13 @@ function screens.intro(event)
   text(53, 34, "x" .. g.drone)
   Draw.thing("UGVS", MID + 74, 40)
   text(81, 34, "x" .. g.ugv)
-  if getTime() - since > 150 then
-    last, lastMorph = getTime(), getValue(S.config.morph)
-    screen = "play"
-  end
+  if getTime() - since > 150 then resume() end
   if event == EVT_VIRTUAL_EXIT then open("menu") end
 end
 
 function screens.win(event)
   local t = (getTime() - since) / 100
-  win.draw((at - 1) % 4 + 1, at % 4 == 0 and "WORLD " .. at // 4 .. " CLEAR!" or LEVELS[at] .. " CLEAR!", chars[S.sel], t, results)
+  win.draw((at - 1) % 4 + 1, at % 4 == 0 and "WORLD " .. at // 4 .. " CLEAR!" or LEVELS[at] .. " CLEAR!", S.chars[S.sel], t, results)
   if event == EVT_VIRTUAL_ENTER and t > 1 then
     if at < #LEVELS then start(at + 1, passed) else open("records") end
   end
@@ -114,13 +121,28 @@ function screens.play(event)
   local now, morph = getTime(), getValue(S.config.morph)
   local dt = math.min(now - last, 10) / 100 -- seconds since the last frame
   last = now
-  input.ail, input.thr = stick(MOVE), stick("thr")
+  -- config.left: the left stick alone flies the drone, the right one drives the UGV
+  input.ail, input.thr = stick(S.config.left and g.form == "drone" and "rud" or MOVE), stick("thr")
   input.morph = morph ~= lastMorph or event == EVT_VIRTUAL_ENTER
   input.fire = getValue(S.config.fire) > 0
   lastMorph = morph
   Game.update(g, input, dt)
   Draw.play(g, dt, S.config.debug)
-  if g.state == "win" then startWin() elseif g.state == "fail" then screen = "over" end
+  if g.state == "win" then startWin()
+  elseif g.state == "fail" then
+    if passed then load("save.lua").clear() end -- all machines are lost: again from the first level
+    screen = "over"
+  elseif event == EVT_VIRTUAL_EXIT then screen = "pause" end
+end
+
+function screens.pause(event)
+  Draw.play(g, 0, false)
+  lcd.drawFilledRectangle(MID + 15, 18, 98, 34, ERASE)
+  lcd.drawRectangle(MID + 15, 18, 98, 34, FORCE)
+  text(49, 21, "PAUSE")
+  text(20, 32, "ENTER = GO ON")
+  text(20, 42, "EXIT = MENU")
+  if event == EVT_VIRTUAL_ENTER then resume() end
   if event == EVT_VIRTUAL_EXIT then open("menu") end
 end
 

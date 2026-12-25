@@ -1,4 +1,4 @@
--- The table of records. loadScript(...)(chars) -> load(), add(). The file records.txt was for world 1 alone.
+-- The table of records. loadScript(...)(how many characters) -> load(), add(). The file records.txt was for world 1 alone.
 local chars = ...
 local RECORDS, TOP = "/SCRIPTS/DRONIO/records2.txt", 5 -- records kept
 
@@ -10,7 +10,7 @@ local function loadRecords()
   io.close(f)
   for t, score, c in string.gmatch(text, "(%d+) (%d+) (%d+)\n") do
     c = tonumber(c)
-    if chars[c] and #list < TOP then list[#list + 1] = { tonumber(t), tonumber(score), c } end
+    if c <= chars and #list < TOP then list[#list + 1] = { tonumber(t), tonumber(score), c } end
   end
   return list
 end

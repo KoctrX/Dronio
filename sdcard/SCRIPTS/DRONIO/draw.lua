@@ -10,7 +10,8 @@ local ROTOR, IDLE = 14, 3 -- frames per second
 local WHEEL = 2 -- px driven per wheel frame
 local TILT = 5 -- px between nose and tail at full speed
 
-local floor, max, min, abs, sin = math.floor, math.max, math.min, math.abs, math.sin
+local floor, max, min, abs, sin, byte = math.floor, math.max, math.min, math.abs, math.sin, string.byte
+local drawLine = lcd.drawLine
 
 local function box(x, y, w, h)
   local x1, x2 = max(x, 0), min(x + w, LCD_W)
@@ -24,6 +25,17 @@ end
 
 -- dir: 1 = as drawn, -1 = mirrored; tilt: px the nose goes down; squash: 0..1 of the height
 local function layer(s, runs, sx, sy, dir, tilt, squash)
+  if abs(tilt) < 1 and squash > 0.99 then -- almost everything is drawn like this: fast, makes no garbage
+    for i = 1, #runs, 3 do
+      local rx, ry, len = byte(runs, i, i + 2)
+      if dir < 0 then rx = s.w - rx - len end
+      local x1, x2, y = sx + rx, sx + rx + len - 1, sy + ry
+      if x1 < 0 then x1 = 0 end
+      if x2 >= LCD_W then x2 = LCD_W - 1 end
+      if x2 >= x1 and y >= 0 and y < LCD_H then drawLine(x1, y, x2, y, SOLID, FORCE) end
+    end
+    return
+  end
   -- the picture is cut into columns of equal vertical shift: {first column, shift}
   local cuts, prev = {}, nil
   if abs(tilt) < 1 then cuts[1] = { 0, 0 } else
@@ -34,7 +46,7 @@ local function layer(s, runs, sx, sy, dir, tilt, squash)
     end
   end
   for i = 1, #runs, 3 do
-    local rx, ry, len = string.byte(runs, i, i + 2)
+    local rx, ry, len = byte(runs, i, i + 2)
     if dir < 0 then rx = s.w - rx - len end
     ry = sy + s.h - 1 - floor((s.h - 1 - ry) * squash)
     for n, c in ipairs(cuts) do
@@ -57,13 +69,14 @@ local function sprite(s, sx, sy, moveFrame, t, dir, tilt, squash)
   if s.idle then layer(s, frame(s.idle, t * IDLE), sx, sy, dir, tilt, squash) end
 end
 
--- a thing of the level: middle at x, bottom at y
-local city, shown -- draw2.lua while a level of the city is on
+-- place = draw1.lua or draw2.lua, what only this world has; shown = its level.city; more = its sprites
+local place, shown, more
 
-local function thing(name, x, y, t)
-  local s = objects[name]
+-- a thing of the level: middle at x, bottom at y
+local function thing(name, x, y, t, dir)
+  local s = objects[name] or more[name]
   ink(name)
-  sprite(s, floor(x - s.w / 2), floor(y) - s.h, 0, t or 0)
+  sprite(s, floor(x - s.w / 2), floor(y) - s.h, 0, t or 0, dir)
   ink()
 end
 
@@ -77,46 +90,10 @@ end
 
 local solid = {}
 
-function solid.net(x, w)
-  ink("NET")
-  for i = 0, w, 6 do
-    local px = x + min(i, w - 1)
-    if px >= 0 and px < LCD_W then
-      -- the lower part is a loose flap, a UGV drives through it
-      lcd.drawLine(px, TOP, px, GROUND - 17, SOLID, FORCE)
-      lcd.drawLine(px, GROUND - 16, px, GROUND - 1, DOTTED, FORCE)
-    end
-  end
-  for y = TOP, GROUND - 17, 6 do box(x, y, w, 1) end
-  box(x, TOP, 2, GROUND - TOP)
-  box(x + w - 2, TOP, 2, GROUND - TOP)
-end
-
-function solid.tree(x, w)
-  thing("TREE", x + w / 2, Game.CROWN[2])
-  ink("BAG")
-  box(x + w // 2 - 1, Game.CROWN[2], 2, GROUND - Game.CROWN[2])
-end
-
 function solid.bags(x, w, h)
   for row = 0, h // 5 - 1 do
     local shift = row % 2 * 4
     for i = shift, w - 8 - shift, 8 do thing("BAG", x + i + 4, GROUND - row * 5) end
-  end
-end
-
-function solid.hill(x, w, h, s)
-  ink("HILL")
-  local before = GROUND
-  for i = max(0, -x), min(w - 1, LCD_W - 1 - x) do
-    local y = floor(GROUND - Game.hill(s, s[2] + i + 0.5))
-    box(x + i, min(y, before), 1, INK and GROUND - min(y, before) or max(1, abs(before - y)))
-    if i % 5 == 2 then
-      dot(x + i, y - 1)
-      dot(x + i + 1, y - 2)
-      for hy = y + 4 + i % 2 * 2, GROUND - 2, 5 do box(x + i, hy, 2, 1) end
-    end
-    before = y
   end
 end
 
@@ -127,18 +104,6 @@ function solid.wire(x, w, y)
   for i = 0, w, w do
     box(x + i - 1, y - 4, 2, GROUND - y + 4)
     box(x + i - 4, y - 2, 8, 1)
-  end
-end
-
-function solid.ditch(x, w, _, _, t)
-  local x1, x2 = max(x, 0), min(x + w, LCD_W)
-  lcd.drawFilledRectangle(x1, GROUND, x2 - x1, LCD_H - GROUND, ERASE)
-  box(x - 3, GROUND - 1, 3, 5)
-  box(x + w, GROUND - 1, 3, 5)
-  ink("WATER")
-  for i = 0, w - 1, 3 do -- water
-    local y = GROUND + 1 + (i // 3 + floor(t * 3)) % 2
-    box(x + i, y, min(3, w - i), LCD_H - y)
   end
 end
 
@@ -195,12 +160,6 @@ end
 
 local foe = {}
 
-function foe.fpv(f, x, t)
-  if x > LCD_W then
-    if t * 8 % 2 < 1 then lcd.drawText(LCD_W - 5, floor(f.y) - 3, "!") end -- comes from there
-  else ink("FPV") sprite(objects.FPV, floor(x) - 5, floor(f.y) - 3, 0, t * 4, -f.dir) end
-end
-
 function foe.jam(f, x, t)
   thing("JAM", x, GROUND, t * 2)
   for y = TOP, GROUND - 1 do -- the edge of its zone, dashes that run down
@@ -217,34 +176,12 @@ function foe.patrol(f, x, t)
   sprite(objects.PATROL, floor(x) - 11, GROUND - 11, 0, t, f.dir)
 end
 
-function foe.hog(f, x) thing("HOG", x, GROUND) end
-
-function M.bossBar(f)
-  local bar = (LCD_W - 36) // 2
-  lcd.drawRectangle(bar, TOP + 9, 37, 5, FORCE)
-  box(bar + 1, TOP + 10, f.hp * 4 - 1, 3)
-end
-
-function foe.boss(f, x, t)
-  local left, top = floor(x) - 20, GROUND - 22
-  thing("BOSS", x, GROUND)
-  for i = 6, 17 do
-    for j = 0, 2 do dot(x + f.ax * i, top + 2 + j + f.ay * i) end
-  end
-  if f.open > 0 then -- the hatch is open: blinks faster at the end
-    if t * (f.open < 2 and 10 or 4) % 2 < 1 then box(left + 4, top + 12, 8, 2) end
-    box(left + 14, top - 5, 12, 2)
-    box(left + 14, top - 5, 2, 6)
-  else box(left + 3, top + 11, 10, 4) end
-  M.bossBar(f)
-end
-
 local function foes(g, cam, t)
   for _, f in ipairs(g.foes) do
     local x = (f.x or 0) - cam
     if x > -70 and x < LCD_W + 70 then
       if f.hp > 0 then
-        if f.fly ~= false and (f.hit <= 0 or t * 20 % 2 < 1) then (city and city.foe[f.kind] or foe[f.kind])(f, x, t) end
+        if f.fly ~= false and (f.hit <= 0 or t * 20 % 2 < 1) then (place.foe[f.kind] or foe[f.kind])(f, x, t) end
       elseif f.open then wreck(x - 10, GROUND, t); wreck(x + 9, GROUND, t + 1)
       elseif f.kind == "jam" or f.kind == "patrol" or f.kind == "nest" then wreck(x, f.base or GROUND, t) end
       ink()
@@ -276,30 +213,27 @@ end
 -- text: what to write in the sky, drawn under the machines and shells, so it never hides them
 local function scene(g, cam, text)
   local t = g.t
-  if shown ~= (g.level.city or false) then
-    shown, city = g.level.city or false, nil
-    if INK then INK(shown and "SMOKE", true) end
-    if shown then city = assert(loadScript("/SCRIPTS/DRONIO/draw2.lua"))(Game, M) end
+  local city = g.level.city or false
+  if shown ~= city then
+    shown, place = city, nil
+    if INK then INK(city and "SMOKE", true) end
+    place = assert(loadScript("/SCRIPTS/DRONIO/draw" .. (city and 2 or 1) .. ".lua"))(Game, M)
   end
-  if city then city.back(cam) end
+  if city and INK then place.back(cam) end
   if INK then
     ink(city and "ROAD" or "EARTH")
     box(0, GROUND, LCD_W, 200) -- down to the end of the screen, however high it is
   end
   ink(city and "NET" or "GRASS")
   box(0, GROUND, LCD_W, 1)
-  if city then city.road(cam) end
-  for i = -(cam % 19), city and -99 or LCD_W, 19 do -- grass
-    local n = (i + cam) // 19
-    if n % 3 ~= 0 then dot(i + 4, GROUND - 1); dot(i + 5, GROUND - 2); dot(i + 7, GROUND - 1) end
-  end
+  place.ground(cam)
   ink()
   for i, x in ipairs(g.level.bushes) do
-    if city then city.decor(i, x - cam) else thing("BUSH", x - cam, GROUND) end
+    if x - cam > -20 and x - cam < LCD_W + 20 then place.decor(i, x - cam) end
   end
   for _, s in ipairs(g.level.solids) do
     local x = s[2] - cam
-    if x < LCD_W and x + s[3] > 0 then (city and city.solid[s[1]] or solid[s[1]])(x, s[3], s[4], s, t) end
+    if x < LCD_W and x + s[3] > 0 then (place.solid[s[1]] or solid[s[1]])(x, s[3], s[4], s, t) end
     ink()
   end
   if text then
@@ -375,35 +309,16 @@ function M.play(g, dt, debug)
   end
 end
 
--- frees the city; it comes back when a level of world 2 is drawn
+-- the sprites of a world, for its victory screens; draw1.lua and draw2.lua do it too
+function M.use(list) more = list end
+
+-- frees what only one world has; it comes back with the next picture
 function M.forget()
-  city, shown = nil, nil
+  place, shown, more = nil, nil, nil
   if INK then INK(nil, true) end -- the blue sky again
 end
 
 -- for win.lua and the menus
-M.sprite, M.thing, M.box, M.dot, M.wreck, M.objects, M.ink = sprite, thing, box, dot, wreck, objects, ink
-
--- behind the menu: the machine is more to the right, the menu is on the left
-function M.background(g) scene(g, floor(g.x) - 70) end
-
--- where the sticks are, left and right, in the corner of the HUD
-function M.sticks(thr, ail)
-  local x = LCD_W - 22
-  lcd.drawFilledRectangle(x, 0, 22, 9, ERASE)
-  lcd.drawRectangle(x + 1, 0, 9, 9, FORCE)
-  lcd.drawRectangle(x + 12, 0, 9, 9, FORCE)
-  box(x + 4, 3 - floor(thr * 2 + 0.5), 3, 3)
-  box(x + 15 + floor(ail * 2 + 0.5), 3, 3, 3)
-end
-
--- both forms of a character, for the screen where one is chosen
-function M.character(c, t)
-  local x = (LCD_W - 128) // 2
-  ink(c.name)
-  sprite(c.drone, x + 20, 28 - c.drone.h + floor(sin(t * 5) + 0.5), t * ROTOR, t)
-  sprite(c.ugv, x + 80, 30 - c.ugv.h, t * 10, t)
-  ink()
-end
+M.sprite, M.thing, M.box, M.dot, M.wreck, M.ink, M.scene = sprite, thing, box, dot, wreck, ink, scene
 
 return M

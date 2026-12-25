@@ -1,6 +1,8 @@
 -- The victory scenes of world 1, see win.lua. c = the character, t = seconds since the screen opened.
 local W, Draw = ...
-local objects, ink, LAND, MID = Draw.objects, Draw.ink, W.LAND, W.MID
+local objects = assert(loadScript("/SCRIPTS/DRONIO/objects1.lua"))()
+Draw.use(objects)
+local ink, LAND, MID = Draw.ink, W.LAND, W.MID
 local floor, min, max, sin, cos = math.floor, math.min, math.max, math.sin, math.cos
 local box, dot, thing, sprite, text, firework, drone, ugv = W.box, W.dot, W.thing, W.sprite, W.text, W.firework, W.drone, W.ugv
 local scenes = {}

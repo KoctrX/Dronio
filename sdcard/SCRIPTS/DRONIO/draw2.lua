@@ -2,18 +2,12 @@
 local Game, M = ...
 local objects = assert(loadScript("/SCRIPTS/DRONIO/objects2.lua"))()
 local TOP, GROUND = Game.TOP, Game.GROUND
-local box, dot, sprite, ink = M.box, M.dot, M.sprite, M.ink
+local box, dot, thing, ink = M.box, M.dot, M.thing, M.ink
 local floor = math.floor
-local C = { solid = {}, foe = {}, objects = objects }
+local C = { solid = {}, foe = {} }
 local solid, foe = C.solid, C.foe
 
-local function thing(name, x, y, t, dir)
-  local s = objects[name]
-  ink(name)
-  sprite(s, floor(x - s.w / 2), floor(y) - s.h, 0, t or 0, dir)
-  ink()
-end
-C.thing = thing
+M.use(objects)
 
 -- the front of a house between the heights y1 and y2, with rows of windows
 local function front(x, w, y1, y2)
@@ -45,20 +39,23 @@ function solid.arch(x, w)
   end
 end
 
-function solid.wall(x, w, y1, s)
-  for _, part in ipairs({ { TOP, y1 }, { s[5], GROUND } }) do
-    if INK then
-      ink("BRICK")
-      box(x, part[1], w, part[2] - part[1])
-      ink()
-    end
-    box(x, part[1], 1, part[2] - part[1])
-    box(x + w - 1, part[1], 1, part[2] - part[1])
-    for y = part[1], part[2] - 1, 4 do -- bricks
-      box(x, y, w, 1)
-      box(x + (y // 4 % 2 * 4 + 3) % w, y, 1, 4)
-    end
+local function bricks(x, w, y1, y2)
+  if INK then
+    ink("BRICK")
+    box(x, y1, w, y2 - y1)
+    ink()
   end
+  box(x, y1, 1, y2 - y1)
+  box(x + w - 1, y1, 1, y2 - y1)
+  for y = y1, y2 - 1, 4 do
+    box(x, y, w, 1)
+    box(x + (y // 4 % 2 * 4 + 3) % w, y, 1, 4)
+  end
+end
+
+function solid.wall(x, w, y1, s)
+  bricks(x, w, TOP, y1)
+  bricks(x, w, s[5], GROUND)
   box(x - 1, y1 - 1, w + 2, 1)
   box(x - 1, s[5], w + 2, 1)
 end
@@ -85,16 +82,14 @@ end
 
 -- far houses, only where there are colors to tell them from the near ones; the marks on the road
 function C.back(cam)
-  if INK then
-    ink("FAR")
-    for i = 0, LCD_W // 24 + 1 do
-      local n = i + cam // 96
-      box(i * 24 - cam // 4 % 24, GROUND - 14 - n * 37 % 23, 19, 40)
-    end
+  ink("FAR")
+  for i = 0, LCD_W // 24 + 1 do
+    local n = i + cam // 96
+    box(i * 24 - cam // 4 % 24, GROUND - 14 - n * 37 % 23, 19, 40)
   end
 end
 
-function C.road(cam)
+function C.ground(cam)
   for i = -(cam % 16), LCD_W, 16 do box(i, GROUND + 2, 7, 1) end
 end
 

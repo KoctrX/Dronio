@@ -11,15 +11,17 @@ M.level = {
 
 -- form, x and y to reach (left top corner), then: what = "bomb" / "gun" with its number n (list = "foes" for those),
 -- text = caption, wait = seconds to stay at least
-function M.steps(turn, fire, move)
-  local up = "THROTTLE = UP / DOWN"
+-- left = the left stick alone flies the drone
+function M.steps(turn, fire, move, left)
+  local up, drive = "THROTTLE = UP / DOWN", move .. " = MOVE"
+  local fly = left and "LEFT STICK = MOVE" or drive
   local net, mine, gun = "A NET STOPS DRONES", "A MINE KILLS UGVS", "GUNS SHOOT AT DRONES"
   local bomb, shoot = turn .. " = DRONE  " .. fire .. " = BOMB", turn .. " = UGV  " .. fire .. " = SHOOT"
   return {
     { "drone", 5, 20, text = up, wait = 1.5 }, { "drone", 5, 40, text = up }, { "drone", 5, 22, text = up },
-    { "drone", 58, 22, text = move .. " = MOVE", wait = 1.8 }, { "drone", 60, 24, text = "COINS GIVE SCORE", wait = 1.5 },
+    { "drone", 58, 22, text = fly, wait = 1.8 }, { "drone", 60, 24, text = "COINS GIVE SCORE", wait = 1.5 },
     { "drone", 58, 30, text = net, wait = 2 }, { "drone", 58, 50, text = net },
-    { "ugv", 150, text = turn .. " = TURN INTO UGV" }, { "ugv", 156, text = mine, wait = 2 },
+    { "ugv", 90, text = turn .. " = TURN INTO UGV" }, { "ugv", 150, text = drive }, { "ugv", 156, text = mine, wait = 2 },
     { "drone", 158, 14, text = bomb }, { "drone", 0, 14, what = "bomb", n = 1, text = bomb },
     { "drone", 246, 20, text = gun, wait = 4 }, { "drone", 232, 50, text = gun },
     { "ugv", 268, what = "gun", n = 1, text = shoot, wait = 1.5 },

@@ -267,8 +267,9 @@ local function fly(p, dt, stop)
   end
 end
 
+-- the functions are made only when there is something to move: every new one is garbage, the radio has little memory
 local function weapons(g, dt)
-  filter(g.bombs, function(b)
+  if #g.bombs > 0 then filter(g.bombs, function(b)
     b.vy = b.vy + BOMB.g * dt
     -- a bomb is stopped by all that stops a drone
     if not fly(b, dt, function(p) return hits(g, p.x - 1, p.y - 1, "drone", 2, 2) or #g.foes > 0 and M.foes.at(g, p.x, p.y) end) then return true end
@@ -283,9 +284,9 @@ local function weapons(g, dt)
       end
     end
     if #g.foes > 0 then M.foes.bomb(g, b.x, b.y, BOMB.blast) end
-  end)
+  end) end
 
-  filter(g.bullets, function(b)
+  if #g.bullets > 0 then filter(g.bullets, function(b)
     b.vx, b.vy = b.dir * BULLET.speed, 0
     b.way = b.way + BULLET.speed * dt
     local what
@@ -299,7 +300,7 @@ local function weapons(g, dt)
       if what.hp <= 0 then kill(g, what) end
     end
     boom(g, b.x, b.y, 4)
-  end)
+  end) end
 end
 
 -- vx, vy of a shell from x, y at the place where the drone will be when the shell gets there
@@ -338,7 +339,7 @@ local function guns(g, dt)
     end
   end
 
-  filter(g.shells, function(b)
+  if #g.shells > 0 then filter(g.shells, function(b)
     b.vy = b.vy + b.g * dt
     local hit
     local stopped = fly(b, dt, function(p)
@@ -354,7 +355,7 @@ local function guns(g, dt)
     if hit then hurt(g, b.dmg) end
     if stopped then boom(g, b.x, b.y, 5) end
     return not stopped and abs(b.x - b.from.x) < (b.from.reach or M.FAR + 30)
-  end)
+  end) end
 end
 
 -- a card adds a machine, or heals when there is no place for one; returns true when it was of use
@@ -394,11 +395,13 @@ local function ground(g)
   end
 end
 
+local TIMERS = { "calm", "safe", "cool", "denied", "locked" }
+
 -- inp: ail, thr = -1..1, morph = pressed now, fire = held; dt in seconds
 function M.update(g, inp, dt)
   g.t = g.t + dt
-  for _, n in ipairs({ "calm", "safe", "cool", "denied", "locked" }) do g[n] = max(0, g[n] - dt) end
-  filter(g.booms, function(b) b.t = b.t + dt return b.t < 0.4 end)
+  for _, n in ipairs(TIMERS) do g[n] = max(0, g[n] - dt) end
+  if #g.booms > 0 then filter(g.booms, function(b) b.t = b.t + dt return b.t < 0.4 end) end
   if g.dead > 0 then
     g.dead = g.dead - dt
     if g.dead <= 0 then respawn(g) end
