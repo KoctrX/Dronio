@@ -298,7 +298,7 @@ end
 
 function M.play(g, dt, debug)
   local t = g.t
-  local cam = floor(max(0, min(g.x - 30, g.level.w - LCD_W)))
+  local cam = floor(max(0, min(g.x - 30, g.edge - LCD_W)))
   local text
   for _, h in ipairs(g.level.hints) do
     -- shown for the first 80 px after its place, blinking
@@ -307,7 +307,7 @@ function M.play(g, dt, debug)
   if g.text then text = g.text end
   if g.locked > 0 then text = "DESTROY THE BOSS FIRST" end
   if g.denied > 0 then text = "NO ROOM TO TURN" end
-  if debug then text = floor(dt * 1000) .. "ms " .. floor(getAvailableMemory() / 1024) .. "k" end
+  if debug and not text then text = floor(dt * 1000) .. "ms " .. floor(getAvailableMemory() / 1024) .. "k" end
   scene(g, cam, text)
   hud(g)
   if g.alarm and floor(t * 6) % 2 == 0 then

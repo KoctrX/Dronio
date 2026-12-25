@@ -1,6 +1,6 @@
 -- Level 3-4: the fairway, then the gunboat. The format is explained in level1-1.lua.
 return {
-  w = 1935, finish = 1900, world = 3, with = "foes3 boss3",
+  w = 1935, finish = 1900, arena = 1838, world = 3, with = "foes3 boss3",
   solids = {
     { "ditch", 150, 150 }, { "bridge", 120, 200, 28 }, { "house", 440, 50, 20 }, { "ditch", 670, 180 }, { "house", 1130, 40, 20 },
     { "ditch", 1290, 160 }, { "wire", 1310, 110, 27 }, { "bags", 1586, 16, 15 }, { "ditch", 1650, 126 }, { "bags", 1822, 16, 15 },

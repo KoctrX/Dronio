@@ -88,7 +88,7 @@ end
 
 -- what a box at x, y runs into: "edge", "ground", a solid, a gun, a foe or nil
 local function hits(g, x, y, form, w, h)
-  if x < 0 or x + w > g.level.w or y < TOP then return "edge" end
+  if x < 0 or x + w > g.edge or y < TOP then return "edge" end
   if y + h > GROUND then return "ground" end
   for _, s in ipairs(g.level.solids) do
     if x < s[2] + s[3] and x + w > s[2] and touches(s, x, y, w, h, form) then return s end
@@ -135,6 +135,7 @@ function M.new(char, level, carry)
   g.y, g.hp = GROUND - g.h, g.stat.hp
   for k, v in pairs(carry or {}) do g[k] = v end
   for _, f in ipairs(g.foes) do if f.open then g.boss = f end end
+  g.edge = g.boss and level.arena or level.w -- the world ends here, for the camera too; it opens when the boss is gone
   for _, c in ipairs(level.coins or {}) do -- x and y of the first one, how many
     for i = 0, c[3] - 1 do g.coinx[#g.coinx + 1], g.coiny[#g.coiny + 1] = c[1] + i * 9, c[2] end
   end
@@ -367,7 +368,9 @@ local function take(g, kind)
   return true
 end
 
-local function ground(g)
+local OPENS = 120 -- px/s the way on opens after a boss
+
+local function ground(g, dt)
   local cx = g.x + g.w / 2
   local low = g.y + g.h >= GROUND - 1
   for _, m in ipairs(g.mines) do
@@ -391,8 +394,11 @@ local function ground(g)
       if s[1] == "ditch" and cx > s[2] and cx < s[2] + s[3] then return die(g) end
     end
   end
-  if low and cx >= g.level.finish then
-    if g.boss and g.boss.hp > 0 then g.locked = 1 else g.state = "win" end
+  if g.boss and g.boss.hp > 0 then
+    if cx >= min(g.level.finish, g.edge - g.w / 2 - 1) then g.locked = 1 end
+  else
+    g.edge = min(g.level.w, g.edge + OPENS * dt)
+    if cx >= g.level.finish then g.state = "win" end -- at any height
   end
 end
 
@@ -409,7 +415,7 @@ function M.update(g, inp, dt)
   else
     turn(g, inp, dt)
     drive(g, inp, dt)
-    if g.dead <= 0 then shoot(g, inp); ground(g) end
+    if g.dead <= 0 then shoot(g, inp); ground(g, dt) end
   end
   weapons(g, dt)
   guns(g, dt)

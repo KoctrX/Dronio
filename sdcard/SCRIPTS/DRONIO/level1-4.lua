@@ -1,6 +1,6 @@
 -- Level 1-4: all together, then the boss. The format is explained in level1-1.lua.
 return {
-  w = 1760, finish = 1725,
+  w = 1760, finish = 1725, arena = 1690, -- the right end while the boss is there
   solids = {
     { "wire", 120, 60, 27 }, { "ditch", 390, 34 }, { "net", 495, 54 }, { "hill", 735, 24, 22 },
     { "hill", 930, 20, 22 }, { "ditch", 1085, 34 }, { "net", 1165, 60 }, { "bags", 1370, 24, 15 },

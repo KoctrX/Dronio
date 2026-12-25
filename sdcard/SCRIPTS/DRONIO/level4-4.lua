@@ -1,6 +1,6 @@
 -- Level 4-4: the summit, then the twin. The format is explained in level1-1.lua.
 return {
-  w = 1960, finish = 1925, world = 4, with = "foes4 boss4",
+  w = 1960, finish = 1925, arena = 1862, world = 4, with = "foes4 boss4",
   solids = {
     { "arch", 300, 60 }, { "ditch", 410, 40 }, { "wall", 540, 150, 34, 60 }, { "ditch", 910, 130 }, { "house", 1130, 40, 22 },
     { "hill", 1400, 40, 22 }, { "bags", 1600, 16, 15 }, { "bags", 1846, 16, 15 },
