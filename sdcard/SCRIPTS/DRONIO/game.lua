@@ -13,6 +13,7 @@ M.stats = {
   STORK = { fx = 82, fy = 45, drive = 45, hp = 100, k = 2.5 },
 }
 M.STOCK = 3 -- drones and UGVs at the start, and the most one can have
+M.POINTS = { coin = 10, mine = 50, hog = 20, fpv = 75, gun = 100, jam = 100, patrol = 100, boss = 1000 }
 M.MORPH = 0.5 -- seconds to turn into the other form
 local GRAVITY = 200
 -- parts of the top speed: slower than TOUCH is harmless, faster than BREAK kills. TOUCH must stay above
@@ -46,7 +47,8 @@ local function filter(list, f)
 end
 
 -- level.solids: { kind, x, w, h }, what each kind stops:
--- net: drones, the full height; tree: drones, only the crown; hill, bags: everything
+-- net: drones, the full height; tree: drones, only the crown; wire: drones, only at the height s[4];
+-- hill, bags: everything; ditch: nothing, but a UGV falls into it (see ground())
 local CROWN = { 27, 41 } -- y of the crown
 M.CROWN = CROWN
 
@@ -58,7 +60,9 @@ end
 local function touches(s, x, y, w, h, form)
   if x >= s[2] + s[3] or x + w <= s[2] then return false end
   local kind = s[1]
+  if kind == "ditch" then return false end
   if kind == "net" then return form == "drone" end
+  if kind == "wire" then return form == "drone" and y < s[4] + 2 and y + h > s[4] end
   if kind == "tree" then return form == "drone" and y < CROWN[2] and y + h > CROWN[1] end
   if kind == "hill" then
     local mid = s[2] + s[3] / 2
@@ -67,20 +71,32 @@ local function touches(s, x, y, w, h, form)
   return y + h > GROUND - s[4]
 end
 
--- what a box at x, y runs into: "edge", "ground", a solid, a gun or nil
+-- guns and foes that stand in the way; a flying foe has no w
+local function body(list, x, y, w, h)
+  for _, u in ipairs(list) do
+    if u.hp > 0 and u.w and abs(x + w / 2 - u.x) < (w + u.w) / 2 and y + h > GROUND - u.h then return u end
+  end
+end
+
+-- what a box at x, y runs into: "edge", "ground", a solid, a gun, a foe or nil
 local function hits(g, x, y, form, w, h)
   if x < 0 or x + w > g.level.w or y < TOP then return "edge" end
   if y + h > GROUND then return "ground" end
   for _, s in ipairs(g.level.solids) do
     if touches(s, x, y, w, h, form) then return s end
   end
-  for _, u in ipairs(g.guns) do
-    if u.hp > 0 and abs(x + w / 2 - u.x) < (w + GUN_W) / 2 and y + h > GROUND - GUN_H then return u end
-  end
+  return body(g.guns, x, y, w, h) or body(g.foes, x, y, w, h)
 end
 M.hits = hits
 
-function M.new(char, level)
+-- what goes on into the next level
+function M.carry(g)
+  return { hp = g.hp, drone = g.drone, ugv = g.ugv, score = g.score, allTime = g.allTime + g.t,
+    allLost = g.allLost + g.lost, allCoins = g.allCoins + g.coins, allTotal = g.allTotal + #g.coinx }
+end
+
+function M.new(char, level, carry)
+  if level.foes and not M.foes then M.foes = assert(loadScript("/SCRIPTS/DRONIO/foes.lua"))(M) end
   local g = {
     char = char, stat = M.stats[char.name], level = level, state = "play", t = 0, lost = 0,
     form = "drone", x = 5, vx = 0, vy = 0,
@@ -90,15 +106,29 @@ function M.new(char, level)
     face = 1, roll = 0, rotor = 0, morph = 0, denied = 0,
     calm = 0, safe = 0, dead = 0, cool = 0, -- seconds left: no bump damage, no damage at all, wreck, next shot
     bombs = {}, bullets = {}, shells = {}, booms = {}, mines = {}, guns = {}, cards = {},
+    score = 0, coins = 0, coinx = {}, coiny = {}, locked = 0, -- coinx is false when the coin is taken
+    allTime = 0, allLost = 0, allCoins = 0, allTotal = 0, -- of the levels before this one
+    foes = level.foes and M.foes.new(level.foes) or {},
   }
   g.y, g.hp = GROUND - g.h, g.stat.hp
+  for k, v in pairs(carry or {}) do g[k] = v end
+  for _, f in ipairs(g.foes) do if f.kind == "boss" then g.boss = f end end
+  for _, c in ipairs(level.coins or {}) do -- x and y of the first one, how many
+    for i = 0, c[3] - 1 do g.coinx[#g.coinx + 1], g.coiny[#g.coiny + 1] = c[1] + i * 9, c[2] end
+  end
   for i, x in ipairs(level.mines) do g.mines[i] = { x = x } end
-  for i, x in ipairs(level.guns) do g.guns[i] = { x = x, hp = M.GUN_HP, cool = 0, ax = -1, ay = 0, hit = 0 } end
+  for i, x in ipairs(level.guns) do g.guns[i] = { kind = "gun", x = x, w = GUN_W, h = GUN_H, hp = M.GUN_HP, cool = 0, ax = -1, ay = 0, hit = 0 } end
   for i, c in ipairs(level.cards) do g.cards[i] = { kind = c[1], x = c[2] } end
   return g
 end
 
 local function boom(g, x, y, size) g.booms[#g.booms + 1] = { x = x, y = y, t = 0, size = size } end
+
+local function kill(g, u)
+  u.hp = 0
+  g.score = g.score + M.POINTS[u.kind]
+  boom(g, u.x, u.w and GROUND - u.h // 2 or u.y, max(16, u.w or 0))
+end
 
 local function die(g)
   boom(g, g.x + g.w / 2, g.y + g.h / 2, 14)
@@ -111,6 +141,8 @@ local function hurt(g, n)
   g.hp = g.hp - n
   if g.hp <= 0 then die(g) end
 end
+
+M.boom, M.kill, M.hurt = boom, kill, hurt
 
 local function respawn(g)
   if g.drone == 0 or g.ugv == 0 then g.state = "fail" return end
@@ -149,10 +181,14 @@ end
 local function drive(g, inp, dt)
   local s = g.stat
   local k, fromX = min(1, s.k * dt), g.x
+  local ail, thr = inp.ail, inp.thr
+  if g.jam then -- near a jammer a drone hears the sticks badly and sways
+    k, ail, thr = k * 0.4, ail * 0.7, thr * 0.7 + math.sin(g.t * 3) * 0.8
+  end
   if abs(inp.ail) > FACE then g.face = inp.ail > 0 and 1 or -1 end
   if g.form == "drone" then
-    g.vx = g.vx + (inp.ail * s.fx - g.vx) * k
-    g.vy = g.vy + (-inp.thr * s.fy - g.vy) * k
+    g.vx = g.vx + (ail * s.fx - g.vx) * k
+    g.vy = g.vy + (-thr * s.fy - g.vy) * k
   else
     g.vx = g.vx + (inp.ail * s.drive - g.vx) * k
     g.vy = g.vy + GRAVITY * dt
@@ -219,25 +255,43 @@ local function weapons(g, dt)
       for _, m in ipairs(g.mines) do
         if not m.gone and abs(m.x - b.x) <= BOMB.blast then
           m.gone = true
+          g.score = g.score + M.POINTS.mine
           boom(g, m.x, GROUND - 2, 12)
         end
       end
     end
+    if #g.foes > 0 then M.foes.bomb(g, b.x, b.y, BOMB.blast) end
   end)
 
   filter(g.bullets, function(b)
     b.vx, b.vy = b.dir * BULLET.speed, 0
     b.way = b.way + BULLET.speed * dt
     local what
-    fly(b, dt, function(p) what = hits(g, p.x, p.y, "ugv", 1, 1) return what end)
+    fly(b, dt, function(p) 
+      what = hits(g, p.x, p.y, "ugv", 1, 1) or #g.foes > 0 and M.foes.at(g, p.x, p.y)
+      return what
+    end)
     if not what then return b.way < BULLET.range end
-    if type(what) == "table" and what.hp then
+    if type(what) == "table" and what.hp and not what.armor then
       what.hp, what.hit = what.hp - 1, 0.2
-      if what.hp <= 0 then boom(g, what.x, GROUND - 6, 16) end
+      if what.hp <= 0 then kill(g, what) end
     end
     boom(g, b.x, b.y, 4)
   end)
 end
+
+-- vx, vy of a shell from x, y at the place where the drone will be when the shell gets there
+local function aim(g, x, y, s)
+  local dx, cy = g.x + g.w / 2 - x, g.y + g.h / 2
+  local t, tx, ty = math.sqrt(dx * dx + (cy - y) ^ 2) / s.v, nil, nil
+  for _ = 1, 3 do
+    tx = dx + g.vx * t
+    ty = max(TOP + g.h / 2, min(GROUND - g.h / 2, cy + g.vy * t)) - y
+    t = max(0.02, math.sqrt(tx * tx + ty * ty) / s.v)
+  end
+  return tx / t, ty / t - s.g * t / 2
+end
+M.aim = aim
 
 local function guns(g, dt)
   local cx, cy = g.x + g.w / 2, g.y + g.h / 2
@@ -250,14 +304,7 @@ local function guns(g, dt)
       g.alarm = true
       local near = d < M.NEAR
       local s = near and NEAR_SHOT or FAR_SHOT
-      -- where the drone will be when the shell gets there
-      local t, tx, ty = d / s.v, nil, nil
-      for _ = 1, 3 do
-        tx = dx + g.vx * t
-        ty = max(TOP + g.h / 2, min(GROUND - g.h / 2, cy + g.vy * t)) - MUZZLE
-        t = max(0.02, math.sqrt(tx * tx + ty * ty) / s.v)
-      end
-      local vx, vy = tx / t, ty / t - s.g * t / 2
+      local vx, vy = aim(g, u.x, MUZZLE, s)
       local v = max(1, math.sqrt(vx * vx + vy * vy))
       u.ax, u.ay = vx / v, vy / v -- the barrel
       -- coming near ends the long pause of the far shot, otherwise a fast drone slips through
@@ -273,7 +320,7 @@ local function guns(g, dt)
     b.vy = b.vy + b.g * dt
     local hit
     local stopped = fly(b, dt, function(p)
-      if g.form == "drone" and g.dead <= 0 and p.x > g.x - 1 and p.x < g.x + g.w + 1
+      if g.form == (b.at or "drone") and g.dead <= 0 and p.x > g.x - 1 and p.x < g.x + g.w + 1
         and p.y > g.y - 1 and p.y < g.y + g.h + 1 then
         hit = true
         return true
@@ -284,8 +331,16 @@ local function guns(g, dt)
     end)
     if hit then hurt(g, b.dmg) end
     if stopped then boom(g, b.x, b.y, 5) end
-    return not stopped and abs(b.x - b.from.x) < M.FAR + 30
+    return not stopped and abs(b.x - b.from.x) < (b.from.kind == "boss" and 140 or M.FAR + 30)
   end)
+end
+
+-- a card adds a machine, or heals when there is no place for one; returns true when it was of use
+local function take(g, kind)
+  if kind ~= "fix" and g[kind] < M.STOCK then g[kind] = g[kind] + 1 return true end
+  if g.hp >= g.stat.hp then return false end
+  g.hp = min(g.stat.hp, g.hp + (kind == "fix" and g.stat.hp // 2 or g.stat.hp))
+  return true
 end
 
 local function ground(g)
@@ -300,18 +355,27 @@ local function ground(g)
     end
   end
   for _, c in ipairs(g.cards) do
-    if not c.gone and g[c.kind] < M.STOCK and abs(c.x - cx) < g.w / 2 + 4 and g.y + g.h > GROUND - 14 then
-      c.gone = true
-      g[c.kind] = g[c.kind] + 1
+    if not c.gone and abs(c.x - cx) < g.w / 2 + 4 and g.y + g.h > GROUND - 14 then c.gone = take(g, c.kind) end
+  end
+  for i, x in ipairs(g.coinx) do
+    if x and abs(x - cx) < g.w / 2 + 3 and g.coiny[i] > g.y - 3 and g.coiny[i] < g.y + g.h + 3 then
+      g.coinx[i], g.coins, g.score = false, g.coins + 1, g.score + M.POINTS.coin
     end
   end
-  if low and cx >= g.level.finish then g.state = "win" end
+  if low and g.form == "ugv" then
+    for _, s in ipairs(g.level.solids) do
+      if s[1] == "ditch" and cx > s[2] and cx < s[2] + s[3] then return die(g) end
+    end
+  end
+  if low and cx >= g.level.finish then
+    if g.boss and g.boss.hp > 0 then g.locked = 1 else g.state = "win" end
+  end
 end
 
 -- inp: ail, thr = -1..1, morph = pressed now, fire = held; dt in seconds
 function M.update(g, inp, dt)
   g.t = g.t + dt
-  for _, n in ipairs({ "calm", "safe", "cool", "denied" }) do g[n] = max(0, g[n] - dt) end
+  for _, n in ipairs({ "calm", "safe", "cool", "denied", "locked" }) do g[n] = max(0, g[n] - dt) end
   filter(g.booms, function(b) b.t = b.t + dt return b.t < 0.4 end)
   if g.dead > 0 then
     g.dead = g.dead - dt
@@ -323,6 +387,7 @@ function M.update(g, inp, dt)
   end
   weapons(g, dt)
   guns(g, dt)
+  if #g.foes > 0 then M.foes.update(g, dt) end
 end
 
 return M

@@ -1,7 +1,7 @@
--- Level 1: field and tree line. x grows to the right, everything stands on the ground.
+-- Level 1-1: field and tree line. x grows to the right, everything stands on the ground.
 return {
-  name = "FIELD", w = 1430, finish = 1398,
-  -- kind, x, width, height (nets and trees have their own height)
+  w = 1430, finish = 1398,
+  -- kind, x, width, height (nets, trees and ditches have none, wires: y)
   solids = {
     { "tree", 90, 24 }, { "bags", 160, 24, 15 },
     { "net", 270, 60 },
@@ -11,7 +11,9 @@ return {
   },
   mines = { 400, 550, 1196 },
   guns = { 760, 1040, 1340 },
-  cards = { { "drone", 505 }, { "ugv", 900 } },
+  cards = { { "drone", 505 }, { "ugv", 900 }, { "fix", 1115 } },
+  -- x and y of the first coin, how many
+  coins = { { 40, 30, 4 }, { 156, 24, 4 }, { 278, 54, 6 }, { 448, 24, 5 }, { 640, 35, 4 }, { 690, 54, 3 }, { 975, 50, 3 }, { 1220, 54, 5 } },
   -- where the next machine appears: never near a gun or on a mine
   safe = { 5, 125, 195, 340, 495, 575, 620, 795, 910, 1075, 1140 },
   -- x, text shown when the player gets there

@@ -3,12 +3,13 @@
 local M = {}
 
 M.level = {
-  w = 480, finish = 440, ugv = 2, -- one UGV less, so that the card has something to refill
-  solids = { { "net", 90, 42 } }, mines = { 195 }, guns = { 330 }, cards = { { "ugv", 385 } },
+  w = 540, finish = 500, ugv = 2, -- one UGV less, so that the card has something to refill
+  solids = { { "net", 90, 42 } }, mines = { 195 }, guns = { 330 }, cards = { { "ugv", 385 }, { "fix", 435 } },
+  coins = { { 40, 30, 4 }, { 96, 54, 4 } },
   safe = { 5 }, hints = {}, bushes = { 40, 160, 270, 420 },
 }
 
--- form, x and y to reach (left top corner), then: what = "bomb" / "gun" with its number n,
+-- form, x and y to reach (left top corner), then: what = "bomb" / "gun" with its number n (list = "foes" for those),
 -- text = caption, wait = seconds to stay at least
 function M.steps(turn, fire)
   local up = "THROTTLE = UP / DOWN"
@@ -16,13 +17,13 @@ function M.steps(turn, fire)
   local bomb, shoot = turn .. " = DRONE  " .. fire .. " = BOMB", turn .. " = UGV  " .. fire .. " = SHOOT"
   return {
     { "drone", 5, 20, text = up, wait = 1.5 }, { "drone", 5, 40, text = up }, { "drone", 5, 22, text = up },
-    { "drone", 58, 22, text = "RIGHT STICK = MOVE", wait = 1.8 },
+    { "drone", 58, 22, text = "RIGHT STICK = MOVE", wait = 1.8 }, { "drone", 60, 24, text = "COINS GIVE SCORE", wait = 1.5 },
     { "drone", 58, 30, text = net, wait = 2 }, { "drone", 58, 50, text = net },
     { "ugv", 150, text = turn .. " = TURN INTO UGV" }, { "ugv", 156, text = mine, wait = 2 },
     { "drone", 158, 14, text = bomb }, { "drone", 0, 14, what = "bomb", n = 1, text = bomb },
     { "drone", 246, 20, text = gun, wait = 4 }, { "drone", 232, 50, text = gun },
     { "ugv", 268, what = "gun", n = 1, text = shoot, wait = 1.5 },
-    { "ugv", 392, text = "CARDS REFILL STOCK", wait = 1 }, { "ugv", 460, text = "REACH THE PAD" },
+    { "ugv", 392, text = "CARDS REFILL STOCK", wait = 1 }, { "ugv", 440, text = "THIS ONE REPAIRS HP", wait = 1.5 }, { "ugv", 520, text = "REACH THE PAD" },
   }
 end
 
@@ -60,7 +61,8 @@ function M.pilot(g, inp, steps, dt)
     return
   end
   local x = p[2]
-  if p.what == "bomb" then x = math.min(g.mines[p.n].x - g.w / 2 - 1, p.max and p.max - g.w or g.level.w) end
+  local target = p.what and g[p.list or p.what == "bomb" and "mines" or "guns"][p.n]
+  if p.what == "bomb" then x = math.min(target.x - g.w / 2 - 1, p.max and p.max - g.w or g.level.w) end
   local dx = x - g.x
   -- slow down early, the speed follows the stick with a delay
   inp.ail = math.max(-1, math.min(1, (dx * 1.6 - g.vx * 0.35) / (g.form == "drone" and g.stat.fx or g.stat.drive)))
@@ -73,11 +75,11 @@ function M.pilot(g, inp, steps, dt)
   end
   if there and p.what == "bomb" then
     inp.fire = true
-    there = g.mines[p.n].gone
+    there = target.gone or target.hp and target.hp <= 0
   elseif there and p.what == "gun" then
     inp.ail = g.face < 0 and 0.3 or 0
     inp.fire = g.wait >= (p.wait or 0)
-    there = g.guns[p.n].hp <= 0
+    there = target.hp <= 0
   end
   if there and g.wait >= (p.wait or 0) then g.step, g.wait = g.step + 1, 0 end
 end

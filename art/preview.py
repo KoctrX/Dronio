@@ -31,7 +31,7 @@ for n, s in sprites.items():
     rows = s["base"]
     assert len({len(r) for r in rows}) == 1, f"{n}: uneven rows {[len(r) for r in rows]}"
     assert set("".join(rows)) <= set("#."), n
-    assert len(rows[0]) <= 26 and len(rows) <= 14, f"{n}: too big"
+    assert n.endswith(" obj") or len(rows[0]) <= 26 and len(rows) <= 14, f"{n}: too big"
     for layer in ("move", "idle"):
         assert sorted(s[layer]) == list(range(1, len(s[layer]) + 1)), f"{n}: missing {layer} frame"
 
@@ -39,7 +39,7 @@ LCD, INK, S = (196, 208, 200), (20, 28, 32), 9
 names = [n.split()[0] for n in sprites if n.endswith(" drone")]
 objects = [n for n in sprites if n.endswith(" obj")]
 cw, ch = 28 * S, 17 * S
-img = Image.new("RGB", (cw * 4 + 30, 40 + ch * 2 + 200), (245, 245, 245))
+img = Image.new("RGB", (cw * 4 + 30, 40 + ch * 2 + 420), (245, 245, 245))
 d = ImageDraw.Draw(img)
 
 def blit(rows, ox, oy, s):
@@ -56,11 +56,13 @@ for c, n in enumerate(names):
         d.rectangle([x, y, x + cw - 10, y + ch - 10], fill=LCD)
         rows = grid(sprites[f"{n} {form}"], ("move", 1), ("idle", 1))
         blit(rows, x + (cw - 10 - len(rows[0]) * S) // 2, y + (ch - 10 - len(rows) * S) // 2, S)
-x = 20
+x, y = 20, 40 + ch * 2 + 5
 for n in objects:
     rows = grid(sprites[n], *([("idle", 1)] if sprites[n]["idle"] else []))
-    d.text((x, 40 + ch * 2 + 5), n.split()[0], font=ImageFont.load_default(12), fill=INK)
-    blit(rows, x, 40 + ch * 2 + 30, 6)
+    if x + len(rows[0]) * 6 > cw * 4 + 20:
+        x, y = 20, y + 150
+    d.text((x, y), n.split()[0], font=ImageFont.load_default(12), fill=INK)
+    blit(rows, x, y + 25, 6)
     x += max(len(rows[0]) * 6, 45) + 14
 img.save(here / "preview.png")
 

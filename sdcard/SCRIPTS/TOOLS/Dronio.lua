@@ -1,9 +1,10 @@
 -- TNS|Dronio|TNE
--- Menus and settings. Rules: DRONIO/game.lua, drawing: DRONIO/draw.lua, levels: DRONIO/level1.lua,
--- the scene of GUIDE: DRONIO/guide.lua
+-- Menus and settings. Rules: DRONIO/game.lua, drawing: DRONIO/draw.lua, levels: DRONIO/level1-1.lua
+-- and so on, the scene of GUIDE: DRONIO/guide.lua, victory screens: DRONIO/win.lua
 local DIR = "/SCRIPTS/DRONIO/"
 local CONFIG = DIR .. "config.txt"
 local DEADZONE = 60 -- of 1024
+local LEVELS = { "1-1", "1-2", "1-3", "1-4" }
 
 local function load(name, ...) return assert(loadScript(DIR .. name))(...) end
 
@@ -16,6 +17,8 @@ local screen, row, sel = nil, 1, 1
 local g, last, lastMorph
 local guide, steps -- the machine that plays itself: in GUIDE and behind the menu
 local input = {}
+local at, first = 1, 1 -- the level now, the level NEW GAME starts with (DEBUG only)
+local win, results, passed, since -- passed = what goes on into the next level; win = the victory screen, since = when this screen was opened
 
 -- getValue() answers 0 for a switch that does not exist, getFieldInfo() answers nil
 local function exists(name) return getFieldInfo(name) ~= nil end
@@ -54,10 +57,28 @@ local function stick(name)
   return v / 1024
 end
 
-local function start()
-  g = Game.new(chars[sel], load("level1.lua"))
-  last, lastMorph = getTime(), getValue(config.morph)
-  screen = "play"
+-- carry = what the level before leaves, nil = a new game
+local function start(level, carry)
+  at, g, win, results = level, nil, nil, nil
+  collectgarbage() -- the old level must be gone before the new one is loaded
+  g = Game.new(chars[sel], load("level" .. LEVELS[at] .. ".lua"), carry)
+  since = getTime()
+  screen = "intro"
+end
+
+local function startWin()
+  local all = Game.carry(g)
+  passed = all
+  if at == #LEVELS then
+    results = { time = all.allTime, coins = all.allCoins, total = all.allTotal, lost = all.allLost, score = g.score }
+  else
+    results = { time = g.t, coins = g.coins, total = #g.coinx, lost = g.lost, score = g.score }
+  end
+  g = nil
+  collectgarbage()
+  win = load("win.lua", Draw)
+  since = getTime()
+  screen = "win"
 end
 
 local function startGuide()
@@ -88,7 +109,7 @@ local function list(event, rows, x, y)
 end
 
 local function open(name)
-  screen, row, guide, steps = name, 1, nil, nil -- the rest of the memory is for the level
+  screen, row, guide, steps, win = name, 1, nil, nil, nil -- the rest of the memory is for the level
   if name == "menu" then
     guide = load("guide.lua")
     steps = guide.loopSteps
@@ -130,14 +151,15 @@ end
 
 function screens.settings(event)
   lcd.drawText(42, 0, "SETTINGS")
-  local enter = list(event, {
-    "TURN: " .. string.upper(config.morph), "FIRE: " .. string.upper(config.fire),
-    "DEBUG: " .. (config.debug and "ON" or "OFF"), "BACK",
-  }, 20, 4)
+  local rows = { "TURN: " .. string.upper(config.morph), "FIRE: " .. string.upper(config.fire), "DEBUG: " .. (config.debug and "ON" or "OFF") }
+  if config.debug then rows[4] = "START: " .. LEVELS[first] end
+  rows[#rows + 1] = "BACK"
+  local enter = list(event, rows, 20, 1)
   if enter and row == 1 then config.morph = nextSwitch(config.morph, config.fire) end
   if enter and row == 2 then config.fire = nextSwitch(config.fire, config.morph) end
-  if enter and row == 3 then config.debug = not config.debug end
-  if event == EVT_VIRTUAL_EXIT or enter and row == 4 then
+  if enter and row == 3 then config.debug, first = not config.debug, 1 end
+  if enter and row == 4 and config.debug then first = first % #LEVELS + 1 end
+  if event == EVT_VIRTUAL_EXIT or enter and row == #rows then
     saveConfig()
     open("menu")
   end
@@ -154,7 +176,29 @@ function screens.select(event)
   lcd.drawText(0, 44, string.upper(config.morph) .. " = TURN  " .. string.upper(config.fire) .. " = FIRE")
   -- the sticks still drive a real model while the game runs
   lcd.drawText(0, 55, "TURN RF OFF FIRST!")
-  if event == EVT_VIRTUAL_ENTER then start() end
+  if event == EVT_VIRTUAL_ENTER then start(first) end
+  if event == EVT_VIRTUAL_EXIT then open("menu") end
+end
+
+function screens.intro(event)
+  lcd.drawText(40, 16, "WORLD " .. LEVELS[at])
+  Draw.thing("DRONES", 46, 40)
+  lcd.drawText(53, 34, "x" .. g.drone)
+  Draw.thing("UGVS", 74, 40)
+  lcd.drawText(81, 34, "x" .. g.ugv)
+  if getTime() - since > 150 then
+    last, lastMorph = getTime(), getValue(config.morph)
+    screen = "play"
+  end
+  if event == EVT_VIRTUAL_EXIT then open("menu") end
+end
+
+function screens.win(event)
+  local t = (getTime() - since) / 100
+  win.draw(at, at == #LEVELS and "WORLD 1 CLEAR!" or LEVELS[at] .. " CLEAR!", chars[sel], t, results)
+  if event == EVT_VIRTUAL_ENTER and t > 1 then
+    if at < #LEVELS then start(at + 1, passed) else open("menu") end
+  end
   if event == EVT_VIRTUAL_EXIT then open("menu") end
 end
 
@@ -166,22 +210,15 @@ function screens.play(event)
   lastMorph = morph
   Game.update(g, input, dt)
   Draw.play(g, dt, config.debug)
-  if g.state ~= "play" then screen = "over" end
+  if g.state == "win" then startWin() elseif g.state == "fail" then screen = "over" end
   if event == EVT_VIRTUAL_EXIT then open("menu") end
 end
 
 function screens.over(event)
-  if g.state == "win" then
-    lcd.drawText(28, 6, "LEVEL COMPLETE!")
-    lcd.drawText(28, 20, string.format("%s  %.1fs", chars[sel].name, g.t))
-    lcd.drawText(28, 32, "LOST: " .. g.lost)
-    lcd.drawText(28, 50, "ENTER = MENU")
-    if event == EVT_VIRTUAL_ENTER then open("menu") end
-  else
-    lcd.drawText(28, 14, g.drone == 0 and "NO DRONES LEFT" or "NO UGVS LEFT")
-    lcd.drawText(28, 38, "ENTER = AGAIN")
-    if event == EVT_VIRTUAL_ENTER then start() end
-  end
+  lcd.drawText(28, 8, g.drone == 0 and "NO DRONES LEFT" or "NO UGVS LEFT")
+  lcd.drawText(28, 24, "SCORE " .. g.score)
+  lcd.drawText(28, 42, "ENTER = AGAIN")
+  if event == EVT_VIRTUAL_ENTER then start(first) end
   if event == EVT_VIRTUAL_EXIT then open("menu") end
 end
 

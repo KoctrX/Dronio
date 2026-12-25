@@ -112,6 +112,26 @@ function solid.hill(x, w, h, s)
   end
 end
 
+function solid.wire(x, w, y)
+  box(x, y, w, 1)
+  for i = 6, w - 4, 12 do box(x + i, y + 1, 5, 1) end -- hangs a little
+  for i = 0, w, w do
+    box(x + i - 1, y - 4, 2, GROUND - y + 4)
+    box(x + i - 4, y - 2, 8, 1)
+  end
+end
+
+function solid.ditch(x, w, _, _, t)
+  local x1, x2 = max(x, 0), min(x + w, LCD_W)
+  lcd.drawFilledRectangle(x1, GROUND, x2 - x1, LCD_H - GROUND, ERASE)
+  box(x - 3, GROUND - 1, 3, 5)
+  box(x + w, GROUND - 1, 3, 5)
+  for i = 0, w - 1, 3 do -- water
+    local y = GROUND + 1 + (i // 3 + floor(t * 3)) % 2
+    box(x + i, y, min(3, w - i), LCD_H - y)
+  end
+end
+
 local function player(g, cam)
   if g.safe > 0 and floor(g.t * 10) % 2 == 0 then return end
   local s, t = g.char[g.form], g.t
@@ -143,20 +163,73 @@ local function player(g, cam)
   sprite(s, sx, sy, g.form == "drone" and g.rotor * ROTOR or g.roll / WHEEL, t, g.face, tilt, squash)
 end
 
-local function gun(u, x, t)
-  if u.hp <= 0 then
-    thing("WRECK", x, GROUND)
-    for i = 0, 2 do -- smoke
-      local p = (t * 0.6 + i / 3) % 1
-      dot(x + sin(p * 5 + i) * 3, GROUND - 7 - p * 14)
-    end
-    return
+local function wreck(x, y, t)
+  thing("WRECK", x, y)
+  for i = 0, 2 do -- smoke
+    local p = (t * 0.6 + i / 3) % 1
+    dot(x + sin(p * 5 + i) * 3, y - 7 - p * 14)
   end
+end
+
+local function gun(u, x, t)
+  if u.hp <= 0 then return wreck(x, GROUND, t) end
   if u.hit > 0 and floor(t * 20) % 2 == 0 then return end
   thing("GUN", x, GROUND, t)
   for i = 3, 11 do
     dot(x + u.ax * i, GROUND - 10 + u.ay * i)
     dot(x + u.ax * i, GROUND - 9 + u.ay * i)
+  end
+end
+
+local foe = {}
+
+function foe.fpv(f, x, t)
+  if x > LCD_W then
+    if t * 8 % 2 < 1 then lcd.drawText(LCD_W - 5, floor(f.y) - 3, "!") end -- comes from there
+  else sprite(objects.FPV, floor(x) - 5, floor(f.y) - 3, 0, t * 4, -f.dir) end
+end
+
+function foe.jam(f, x, t)
+  thing("JAM", x, GROUND, t * 2)
+  for y = TOP, GROUND - 1 do -- the edge of its zone, dashes that run down
+    if (y - floor(t * 8)) % 6 < 3 then
+      local r = math.sqrt(Game.foes.JAM ^ 2 - (GROUND - 10 - y) ^ 2)
+      dot(x - r, y)
+      dot(x + r, y)
+    end
+  end
+end
+
+function foe.patrol(f, x, t)
+  sprite(objects.PATROL, floor(x) - 11, GROUND - 11, 0, t, f.dir)
+end
+
+function foe.hog(f, x) thing("HOG", x, GROUND) end
+
+function foe.boss(f, x, t)
+  local left, top = floor(x) - 20, GROUND - 22
+  thing("BOSS", x, GROUND)
+  for i = 6, 17 do
+    for j = 0, 2 do dot(x + f.ax * i, top + 2 + j + f.ay * i) end
+  end
+  if f.open > 0 then -- the hatch is open: blinks faster at the end
+    if t * (f.open < 2 and 10 or 4) % 2 < 1 then box(left + 4, top + 12, 8, 2) end
+    box(left + 14, top - 5, 12, 2)
+    box(left + 14, top - 5, 2, 6)
+  else box(left + 3, top + 11, 10, 4) end
+  lcd.drawRectangle(46, TOP + 9, 37, 5, FORCE)
+  box(47, TOP + 10, f.hp * 4 - 1, 3)
+end
+
+local function foes(g, cam, t)
+  for _, f in ipairs(g.foes) do
+    local x = (f.x or 0) - cam
+    if x > -70 and x < LCD_W + 70 then
+      if f.hp > 0 then
+        if (f.kind ~= "fpv" or f.fly) and (f.hit <= 0 or t * 20 % 2 < 1) then foe[f.kind](f, x, t) end
+      elseif f.kind == "boss" then wreck(x - 10, GROUND, t); wreck(x + 9, GROUND, t + 1)
+      elseif f.kind == "jam" or f.kind == "patrol" then wreck(x, GROUND, t) end
+    end
   end
 end
 
@@ -166,13 +239,17 @@ local function mine(m, x, t)
   if t % 1.5 < 0.3 then dot(x, GROUND - 4) end
 end
 
+local CARD = { drone = "DRONES", ugv = "UGVS", fix = "FIX" }
+
 local function hud(g)
-  lcd.drawRectangle(0, 0, 36, 7, FORCE)
-  box(2, 2, math.ceil(32 * max(0, g.hp) / g.stat.hp), 3)
+  lcd.drawRectangle(0, 0, 30, 7, FORCE)
+  box(2, 2, math.ceil(26 * max(0, g.hp) / g.stat.hp), 3)
   for i = 0, Game.STOCK - 1 do
-    if i < g.drone then thing("DRONES", 46 + i * 9, 6) else box(45 + i * 9, 3, 2, 1) end
-    if i < g.ugv then thing("UGVS", 80 + i * 9, 6) else box(79 + i * 9, 3, 2, 1) end
+    if i < g.drone then thing("DRONES", 36 + i * 8, 6) else box(35 + i * 8, 3, 2, 1) end
+    if i < g.ugv then thing("UGVS", 63 + i * 8, 6) else box(62 + i * 8, 3, 2, 1) end
   end
+  local score = tostring(g.score)
+  lcd.drawText(LCD_W - #score * 5, 1, score, SMLSIZE)
 end
 
 -- text: what to write in the sky, drawn under the machines and shells, so it never hides them
@@ -186,7 +263,7 @@ local function scene(g, cam, text)
   for _, x in ipairs(g.level.bushes) do thing("BUSH", x - cam, GROUND) end
   for _, s in ipairs(g.level.solids) do
     local x = s[2] - cam
-    if x < LCD_W and x + s[3] > 0 then solid[s[1]](x, s[3], s[4], s) end
+    if x < LCD_W and x + s[3] > 0 then solid[s[1]](x, s[3], s[4], s, t) end
   end
   if text then
     lcd.drawFilledRectangle(0, TOP, #text * 5, 7, ERASE)
@@ -197,10 +274,14 @@ local function scene(g, cam, text)
   for _, u in ipairs(g.guns) do
     if abs(u.x - cam - LCD_W / 2) < LCD_W / 2 + 16 then gun(u, u.x - cam, t) end
   end
+  if #g.foes > 0 then foes(g, cam, t) end
+  for i, x in ipairs(g.coinx) do
+    if x and x - cam > -3 and x - cam < LCD_W + 3 then thing("COIN", x - cam, g.coiny[i] + 3, t + i * 0.2) end
+  end
   for _, c in ipairs(g.cards) do
     local x, y = c.x - cam, GROUND - 4 + floor(sin(t * 4) + 0.5)
     if not c.gone and x > 6 and x < LCD_W - 6 then
-      thing(c.kind == "drone" and "DRONES" or "UGVS", x, y)
+      thing(CARD[c.kind], x, y)
       lcd.drawRectangle(x - 6, y - 8, 11, 11, FORCE)
     end
   end
@@ -221,6 +302,9 @@ local function scene(g, cam, text)
     end
   end
   if g.dead <= 0 then player(g, cam) end
+  if g.jam then -- noise around the drone
+    for i = 0, 7 do dot(g.x - cam + (t * 97 + i * 31) % g.w, g.y - 3 + (t * 71 + i * 17) % (g.h + 6)) end
+  end
   for _, b in ipairs(g.booms) do
     for i = 0, b.size do
       local a, far = i * 2.4, b.size * (0.3 + b.t * 2) * (0.5 + i % 3 * 0.25)
@@ -239,6 +323,7 @@ function M.play(g, dt, debug)
     if g.x >= h[1] and g.x < h[1] + 80 and t % 1 < 0.75 then text = h[2] end
   end
   if g.text then text = g.text end
+  if g.locked > 0 then text = "DESTROY THE BOSS FIRST" end
   if g.denied > 0 then text = "NO ROOM TO TURN" end
   if debug then text = floor(dt * 1000) .. "ms " .. floor(getAvailableMemory() / 1024) .. "k" end
   scene(g, cam, text)
@@ -246,9 +331,12 @@ function M.play(g, dt, debug)
   if g.alarm and floor(t * 6) % 2 == 0 then
     local x = floor(g.x) - cam + g.w // 2
     if g.y > TOP + 8 then lcd.drawText(x, floor(g.y) - 9, "!") end
-    lcd.drawText(108, 0, "!!!")
+    lcd.drawText(87, 0, "!")
   end
 end
+
+-- for win.lua and the menus
+M.sprite, M.thing, M.box, M.dot, M.wreck, M.objects = sprite, thing, box, dot, wreck, objects
 
 -- behind the menu: the machine is more to the right, the menu is on the left
 function M.background(g) scene(g, floor(g.x) - 70) end
