@@ -1,5 +1,7 @@
 -- Rules and physics of Dronio. No drawing here: draw.lua reads the state that new() returns.
 -- B&W radios have no "table" library, so no table.insert / table.remove.
+-- The Lua of EdgeTX 2.11 and 2.12 rounds a float down when == or ~= compares it with an integer:
+-- 0.45 == 0 is true there. Compare floats only with < and >.
 local M = { TOP = 9, GROUND = 60 } -- playfield; the HUD is above TOP
 local TOP, GROUND = M.TOP, M.GROUND
 
@@ -17,6 +19,7 @@ local GRAVITY = 200
 -- the speed gained in one frame, otherwise leaning on a wall costs HP
 local TOUCH, BREAK = 0.3, 0.6
 local LANDING = 35 -- px/s
+local FACE = 0.2 -- of the stick: a released stick swings past the middle, that must not turn the machine back
 local DRONE_BUMP, UGV_BUMP, UGV_BUMP_SPEED = 15, 5, 20
 local BUMP_PAUSE, SAFE_TIME, DEAD_TIME = 0.5, 1.5, 0.9 -- seconds
 
@@ -146,7 +149,7 @@ end
 local function drive(g, inp, dt)
   local s = g.stat
   local k, fromX = min(1, s.k * dt), g.x
-  if inp.ail ~= 0 then g.face = inp.ail > 0 and 1 or -1 end
+  if abs(inp.ail) > FACE then g.face = inp.ail > 0 and 1 or -1 end
   if g.form == "drone" then
     g.vx = g.vx + (inp.ail * s.fx - g.vx) * k
     g.vy = g.vy + (-inp.thr * s.fy - g.vy) * k
@@ -174,13 +177,14 @@ end
 local function turn(g, inp, dt)
   local other = g.form == "drone" and "ugv" or "drone"
   local before = g.morph
-  if before == 0 and not inp.morph then return end
+  local idle = before <= 0
+  if idle and not inp.morph then return end
   -- no room for the other form, for example a drone inside a net
-  if (before == 0 or before > M.MORPH / 2) and hits(g, g.x, g.y, other, g.w, g.h) then
+  if (idle or before > M.MORPH / 2) and hits(g, g.x, g.y, other, g.w, g.h) then
     g.morph, g.denied = 0, 1
     return
   end
-  if before == 0 then g.morph = M.MORPH return end
+  if idle then g.morph = M.MORPH return end
   g.morph = max(0, before - dt)
   if before > M.MORPH / 2 and g.morph <= M.MORPH / 2 then g.form = other end
 end

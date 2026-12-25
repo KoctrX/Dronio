@@ -25,7 +25,7 @@ end
 local function layer(s, runs, sx, sy, dir, tilt, squash)
   -- the picture is cut into columns of equal vertical shift: {first column, shift}
   local cuts, prev = {}, nil
-  if tilt == 0 then cuts[1] = { 0, 0 } else
+  if abs(tilt) < 1 then cuts[1] = { 0, 0 } else
     for col = 0, s.w - 1 do
       local shift = floor((col / (s.w - 1) - 0.5) * tilt * dir + 0.5)
       if shift ~= prev then cuts[#cuts + 1] = { col, shift } end
@@ -189,8 +189,8 @@ local function scene(g, cam, text)
     if x < LCD_W and x + s[3] > 0 then solid[s[1]](x, s[3], s[4], s) end
   end
   if text then
-    lcd.drawFilledRectangle(0, TOP, #text * 6, 9, ERASE)
-    lcd.drawText(1, TOP, text)
+    lcd.drawFilledRectangle(0, TOP, #text * 5, 7, ERASE)
+    lcd.drawText(1, TOP, text, SMLSIZE)
   end
 
   for _, m in ipairs(g.mines) do mine(m, m.x - cam, t) end

@@ -56,7 +56,7 @@ function M.pilot(g, inp, steps, dt)
   g.text = p.text
   if g.form ~= p[1] then
     -- brake, then turn
-    inp.morph = g.morph == 0 and math.abs(g.vx) < 8
+    inp.morph = g.morph <= 0 and math.abs(g.vx) < 8
     return
   end
   local x = p[2]
@@ -75,7 +75,7 @@ function M.pilot(g, inp, steps, dt)
     inp.fire = true
     there = g.mines[p.n].gone
   elseif there and p.what == "gun" then
-    inp.ail = g.face < 0 and 0.1 or 0
+    inp.ail = g.face < 0 and 0.3 or 0
     inp.fire = g.wait >= (p.wait or 0)
     there = g.guns[p.n].hp <= 0
   end
