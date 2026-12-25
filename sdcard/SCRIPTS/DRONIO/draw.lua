@@ -192,6 +192,15 @@ local function foes(g, cam, t)
   end
 end
 
+-- HP of a boss, under the road: above it flies the drone; small boxes = its next phases
+function M.bar(f)
+  local x, more = (LCD_W - 36) // 2, f.more or 0
+  lcd.drawFilledRectangle(x - 1, GROUND + 1, 38 + more * 5, 3, ERASE)
+  ink()
+  box(x, GROUND + 1, 36 * f.hp // f.full, 2)
+  for i = 1, more do box(x + 33 + i * 5, GROUND + 1, 3, 2) end
+end
+
 local function mine(m, x, t)
   if m.gone then return end
   thing("MINE", x, LCD_H)

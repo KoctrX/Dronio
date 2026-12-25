@@ -36,7 +36,7 @@ end
 return function(event)
   local t = (getTime() - since) / 100
   if event == EVT_VIRTUAL_ENTER or event == EVT_VIRTUAL_EXIT or t > OVER then
-    f.x, f.y, f.dir, f.ax, f.ay, f.shots, f.air, f.hp = x, y, dir, ax, ay, shots, nil, 9
+    f.x, f.y, f.dir, f.ax, f.ay, f.shots, f.air, f.hp = x, y, dir, ax, ay, shots, nil, f.full
     f.fly = world > 1 and true or nil -- arena.lua has hidden it
     g.t, g.safe = t0, max(g.safe, 1.5)
     pose, paint = nil, nil
@@ -52,7 +52,7 @@ return function(event)
 
   local p = part(t, COMES, NAME)
   local shake = pose(p, t, dt) or 0
-  if t > NAME then f.hp = min(9, 1 + floor((t - NAME) * 6)) end
+  if t > NAME then f.hp = min(f.full, 1 + floor((t - NAME) * 8)) end
   local cam = floor(home + (arena - home) * (smooth(part(t, 0.5, 2)) - smooth(part(t, BACK, OVER)))) + shake
   Draw.scene(g, cam)
   if paint then paint(p, t, cam) end

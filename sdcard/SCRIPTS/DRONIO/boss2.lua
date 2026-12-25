@@ -1,13 +1,13 @@
 -- The boss of level 2-4: a helicopter. A bomb from above makes it sink, then a UGV can shoot it;
--- three hits a round, three rounds. In the level: { "heli", from, to }.
+-- three hits a round, four rounds. In the level: { "heli", from, to }.
 local Game, F = ...
 local GROUND = Game.GROUND
 local max, min, abs = math.max, math.min, math.abs
 
-local HELI = { high = 36, low = 50, climb = 40, v = { 35, 40, 50 }, sight = 125, blind = 20, pause = { 2.2, 2, 1.5 }, dmg = 40, launch = 7 }
+local HELI = { high = 36, low = 50, climb = 40, v = { 35, 40, 45, 52 }, sight = 125, blind = 20, pause = { 2.2, 2, 1.7, 1.4 }, dmg = 40, launch = 7 }
 Game.POINTS.heli = 2000
 F.KINDS.heli = {
-  hp = 9, armor = true, fly = true, y = HELI.high, rx = 17, ry = 8, reach = 200, open = 0, launch = 4,
+  hp = 12, rounds = 0, armor = true, fly = true, y = HELI.high, rx = 17, ry = 8, reach = 200, open = 0, launch = 4,
   shots = 0, ax = -1, ay = 0, bombed = function(f) f.open, f.shots = F.OPEN, 0 end,
 }
 
@@ -16,7 +16,7 @@ function F.act.heli(g, f, dt)
   f.y = f.y + max(-by, min(by, (f.armor and HELI.high or HELI.low) - f.y))
   local dx, dy = g.x + g.w / 2 - f.x, g.y + g.h / 2 - f.y
   if not f.armor or g.dead > 0 or abs(dx) > HELI.sight then return end
-  local round = (9 - f.hp) // 3 + 1
+  local round = f.rounds + 1
   f.x = f.x + f.dir * HELI.v[round] * dt
   if f.x < f.start then f.dir = 1 elseif f.x > f.stop then f.dir = -1 end
   local dir = f.dir

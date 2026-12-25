@@ -104,11 +104,10 @@ function M.carry(g)
 end
 
 -- loads the foes of this level and forgets those of the level before, the radio has little memory
-local loaded
 local function loadFoes(level)
   local files = level.foes and "foes " .. (level.with or "foes1")
-  if files == loaded then return end
-  loaded, M.foes = files, nil
+  if files == M.loaded then return end
+  M.loaded, M.foes = files, nil
   for name in string.gmatch(files or "", "%S+") do
     M.foes = assert(loadScript("/SCRIPTS/DRONIO/" .. name .. ".lua"))(M, M.foes) or M.foes
   end

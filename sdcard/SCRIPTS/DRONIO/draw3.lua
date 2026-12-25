@@ -129,6 +129,10 @@ function foe.flak(f, x)
 end
 
 function foe.boat(f, x, t)
+  if f.phase then -- draws it from now on
+    loadScript("/SCRIPTS/DRONIO/draw3b.lua")(Game, M, foe, objects)
+    return foe.boat(f, x, t)
+  end
   thing("BOAT", x, GROUND + 1, 0, f.dir)
   aim(f, x, f.y - 5)
   if f.open > 0 then -- the motor smokes
@@ -137,9 +141,7 @@ function foe.boat(f, x, t)
       dot(x - f.dir * 18 + math.sin(p * 6 + i) * 4, GROUND - 9 - p * 18)
     end
   else dot(x - f.dir * (24 + floor(t * 10) % 4), GROUND - 1) end
-  local bar = (LCD_W - 36) // 2
-  lcd.drawFilledRectangle(bar - 1, GROUND + 1, 38, 3, ERASE)
-  box(bar, GROUND + 1, f.hp * 4, 2)
+  M.bar(f)
 end
 
 return C

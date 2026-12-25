@@ -131,10 +131,7 @@ function foe.heli(f, x, t)
       dot(x - 4 + math.sin(p * 6 + i) * 4, f.y - 8 - p * 16)
     end
   end
-  -- its HP is under the road: above it flies the drone
-  local bar = (LCD_W - 36) // 2
-  lcd.drawFilledRectangle(bar - 1, GROUND + 1, 38, 3, ERASE)
-  box(bar, GROUND + 1, f.hp * 4, 2)
+  M.bar(f)
 end
 
 return C

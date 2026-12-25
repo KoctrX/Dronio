@@ -24,6 +24,7 @@ function F.new(list)
     local f = { kind = c[1], x = c[2], start = c[2], stop = c[3], hit = 0, cool = 0, dir = -1 }
     for k, v in pairs(KINDS[f.kind]) do f[k] = v end
     if f.kind == "patrol" then f.x = f.stop end
+    if f.open then f.full = f.hp end -- a boss
     foes[i] = f
   end
   return foes
@@ -77,14 +78,18 @@ function F.burst(g, f, dt, x, y, pause, sees)
   end
 end
 
+-- a boss is beaten, but it has more phases
+function F.next(g, f) loadScript("/SCRIPTS/DRONIO/phase.lua")(Game, F, g, f) end
+
 function F.update(g, dt)
   g.jam = false
   for _, f in ipairs(g.foes) do
     f.hit = max(0, f.hit - dt)
+    if f.open and f.hp <= 0 and (f.more or 0) > 0 then F.next(g, f) end
     if f.open and f.hp > 0 then -- a boss
       f.open = max(0, f.open - dt)
-      if f.open > 0 and f.hp <= 9 - 3 * (f.rounds or 0) - 3 then
-        f.rounds, f.open = (f.rounds or 0) + 1, 0 -- three hits close it again
+      if f.open > 0 and f.hp <= f.full - 3 * f.rounds - 3 then
+        f.rounds, f.open = f.rounds + 1, 0 -- three hits close it again
       end
       f.armor = f.open <= 0
     end
@@ -106,7 +111,8 @@ function F.bomb(g, x, y, blast)
   for _, f in ipairs(g.foes) do
     local base = f.base or GROUND
     if f == air or f.hp > 0 and f.armor and f.w and abs(f.x - x) < f.w / 2 + blast and y > base - f.h - blast and y < base + 3 then
-      if f.bombed then f.bombed(f, x, y) else Game.kill(g, f) end
+      if f.bombed then f.bombed(f, x, y) end
+      if f.hp <= 0 or not f.bombed then Game.kill(g, f) end
     end
   end
 end
