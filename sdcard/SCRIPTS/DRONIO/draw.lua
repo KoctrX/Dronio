@@ -211,7 +211,7 @@ local function hud(g)
     if i < g.ugv then thing("UGVS", 63 + i * 8, 6) else box(62 + i * 8, 3, 2, 1) end
   end
   local score = tostring(g.score)
-  lcd.drawText(LCD_W - #score * 5, 1, score, SMLSIZE)
+  lcd.drawText(LCD_W - (INK and lcd.width(score, SMLSIZE) + 1 or #score * 5), 1, score, SMLSIZE)
   if g.alarm and floor(g.t * 6) % 2 == 0 then lcd.drawText(87, 0, "!") end
   up(0)
 end
@@ -312,7 +312,7 @@ function M.play(g, dt, debug)
   hud(g)
   if g.alarm and floor(t * 6) % 2 == 0 then
     local x = floor(g.x) - cam + g.w // 2
-    if g.y > TOP + 8 then lcd.drawText(x, floor(g.y) - 9, "!") end
+    if g.y > TOP + (text and not INK and 17 or 8) then lcd.drawText(x, floor(g.y) - 9, "!") end
   end
 end
 

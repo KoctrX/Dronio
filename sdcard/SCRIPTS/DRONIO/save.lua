@@ -20,6 +20,20 @@ end
 
 function M.clear() write("") end
 
+-- level n is passed: now = how it went, returns what the victory screen shows. S, whole = see TOOLS/Dronio.lua
+function M.passed(S, n, whole, all, now)
+  if n % 4 == 0 then -- the end of a world: all that was played so far
+    now.time, now.coins, now.total, now.lost = all.allTime, all.allCoins, all.allTotal, all.allLost
+  end
+  if n < S.LAST then M.save(n + 1, S.sel, whole, all)
+  else
+    M.clear()
+    S.place = whole and S.load("records.lua", #S.chars).add(math.floor(all.allTime * 10), all.score, S.sel) or nil
+    now.place = S.place
+  end
+  return now
+end
+
 -- returns { level, sel, whole, carry }, or nil when there is nothing to go on with
 function M.load(levels, chars)
   local f = io.open(FILE, "r")

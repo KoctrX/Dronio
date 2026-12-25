@@ -32,7 +32,7 @@ local function font(w, h)
   end
   return { TINSIZE or SMLSIZE, 0 }
 end
-local normal, small = font(6, 8), font(5, 7)
+local normal, small, big = font(6, 8), font(5, 7), font(11, 14)
 
 local function fill(x, y, w, h, flags)
   real.drawFilledRectangle(X + x * S, Y + y * S, w * S, h * S, flags == ERASE and sky or ink)
@@ -57,8 +57,9 @@ lcd = {
     fill(x, y, 1, h)
     fill(x + w - 1, y, 1, h)
   end,
+  width = function(text, flags) return -(-real.sizeText(text, (flags == SMLSIZE and small or big)[1]) // S) end, -- of a SMLSIZE or DBLSIZE text
   drawText = function(x, y, text, flags)
-    local f = flags == SMLSIZE and small or normal
+    local f = flags == SMLSIZE and small or flags == DBLSIZE and big or normal
     real.drawText(X + x * S, Y + y * S + f[2], text, f[1] | ink)
   end,
 }

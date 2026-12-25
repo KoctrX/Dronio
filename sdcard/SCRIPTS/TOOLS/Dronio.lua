@@ -32,7 +32,7 @@ local at = 1 -- the level now
 -- win = the victory screen or the end of the game, passed = what goes on into the next level, since = when this screen was opened
 local win, results, passed, since
 local whole -- this game began at 1-1
-local sound -- of this level, nil = SOUND: OFF
+local sound -- of this level, nil = SOUND: OFF; where a boss is also its scene, see arena.lua
 
 local MOVE = getFieldInfo("ail") and "ail" or "ste" -- radios for cars have a wheel
 S.MOVE, S.LEFT = MOVE, MOVE == "ail" and getFieldInfo("rud") ~= nil
@@ -51,6 +51,7 @@ local function start(level, carry, all)
   collectgarbage() -- the old level must be gone before the new one is loaded
   g = Game.new(load("sprites.lua")[S.sel], load("level" .. name(at) .. ".lua"), carry)
   sound = S.config.sound and load("sound.lua", g)
+  if g.boss then sound = load("arena.lua", g, Draw, at // 4, sound) end
   since = getTime()
   screen = "intro"
 end
@@ -76,24 +77,13 @@ local function tune(what) if S.config.sound then load("tune.lua", what) end end
 
 local function startWin()
   local all = Game.carry(g)
-  passed = all
-  if at % 4 == 0 then -- the end of a world: all that was played so far
-    results = { time = all.allTime, coins = all.allCoins, total = all.allTotal, lost = all.allLost, score = g.score }
-  else
-    results = { time = g.t, coins = g.coins, total = #g.coinx, lost = g.lost, score = g.score }
-  end
+  local now = { time = g.t, coins = g.coins, total = #g.coinx, lost = g.lost, score = g.score }
   g, sound = nil, nil
   Game.forget()
   Draw.forget()
   collectgarbage()
   S.chars = load("sprites.lua")
-  local save = load("save.lua")
-  if at < LAST then save.save(at + 1, S.sel, whole, all)
-  else
-    save.clear()
-    S.place = whole and load("records.lua", #S.chars).add(math.floor(all.allTime * 10), all.score, S.sel) or nil
-    results.place = S.place
-  end
+  passed, results = all, load("save.lua").passed(S, at, whole, all, now)
   win = load("win.lua", Draw, (at - 1) // 4 + 1, S.chars)
   tune(at % 4 == 0 and "world" or "win")
   since = getTime()
@@ -106,11 +96,11 @@ local function text(x, y, s) lcd.drawText(MID + x, y, s) end
 local screens = {}
 
 function screens.intro(event)
-  text(40, 16, "WORLD " .. name(at))
-  Draw.thing("DRONES", MID + 46, 40)
-  text(53, 34, "x" .. g.drone)
-  Draw.thing("UGVS", MID + 74, 40)
-  text(81, 34, "x" .. g.ugv)
+  text(37, 16, "WORLD " .. name(at))
+  Draw.thing("DRONES", MID + 43, 40)
+  text(50, 34, "x" .. g.drone)
+  Draw.thing("UGVS", MID + 71, 40)
+  text(78, 34, "x" .. g.ugv)
   if getTime() - since > 150 then resume() end
   if event == EVT_VIRTUAL_EXIT then open("menu") end
 end
@@ -137,14 +127,23 @@ function screens.play(event)
   input.fire = getValue(S.config.fire) > 0
   lastMorph = morph
   Game.update(g, input, dt)
-  if sound then sound(g) end
+  local scene = sound and sound(g)
   Draw.play(g, dt, S.config.debug)
   if g.state == "win" then startWin()
   elseif g.state == "fail" then
     if passed then load("save.lua").clear() end -- all machines are lost: again from the first level
     screen = "over"
     tune("over")
+  elseif scene then sound, screen = scene, "boss"
   elseif event == EVT_VIRTUAL_EXIT then screen = "pause" end
+end
+
+function screens.boss(event)
+  local fight = sound(event)
+  if fight then
+    sound = fight
+    resume()
+  end
 end
 
 function screens.pause(event)
@@ -152,16 +151,16 @@ function screens.pause(event)
   lcd.drawFilledRectangle(MID + 15, 18, 98, 34, ERASE)
   lcd.drawRectangle(MID + 15, 18, 98, 34, FORCE)
   text(49, 21, "PAUSE")
-  text(20, 32, "ENTER = GO ON")
-  text(20, 42, "EXIT = MENU")
+  text(25, 32, "ENTER = GO ON")
+  text(25, 42, "EXIT = MENU")
   if event == EVT_VIRTUAL_ENTER then resume() end
   if event == EVT_VIRTUAL_EXIT then open("menu") end
 end
 
 function screens.over(event)
-  text(28, 8, g.drone == 0 and "NO DRONES LEFT" or "NO UGVS LEFT")
-  text(28, 24, "SCORE " .. g.score)
-  text(28, 42, "ENTER = AGAIN")
+  text(22, 8, g.drone == 0 and "NO DRONES LEFT" or "NO UGVS LEFT")
+  text(22, 24, "SCORE " .. g.score)
+  text(22, 42, "ENTER = AGAIN")
   if event == EVT_VIRTUAL_ENTER then start(S.first) end
   if event == EVT_VIRTUAL_EXIT then open("menu") end
 end
