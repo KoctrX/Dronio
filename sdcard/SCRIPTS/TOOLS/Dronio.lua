@@ -32,6 +32,7 @@ local at = 1 -- the level now
 -- win = the victory screen or the end of the game, passed = what goes on into the next level, since = when this screen was opened
 local win, results, passed, since
 local whole -- this game began at 1-1
+local sound -- of this level, nil = SOUND: OFF
 
 local MOVE = getFieldInfo("ail") and "ail" or "ste" -- radios for cars have a wheel
 S.MOVE, S.LEFT = MOVE, MOVE == "ail" and getFieldInfo("rud") ~= nil
@@ -44,18 +45,19 @@ end
 
 -- carry = what the level before leaves, nil = a new game; all = this game began at 1-1 (only for CONTINUE)
 local function start(level, carry, all)
-  at, g, win, results, menu, passed, S.chars = level, nil, nil, nil, nil, carry, nil
+  at, g, win, results, menu, passed, S.chars, sound = level, nil, nil, nil, nil, carry, nil, nil
   if not carry then whole = level == 1 elseif all ~= nil then whole = all end
   Draw.forget() -- 4-3 and 4-4 have more to draw than 4-1
   collectgarbage() -- the old level must be gone before the new one is loaded
   g = Game.new(load("sprites.lua")[S.sel], load("level" .. name(at) .. ".lua"), carry)
+  sound = S.config.sound and load("sound.lua", g)
   since = getTime()
   screen = "intro"
 end
 S.start = start
 
 local function open(name)
-  g, win, results = nil, nil, nil
+  g, win, results, sound = nil, nil, nil, nil
   Game.forget()
   Draw.forget()
   collectgarbage()
@@ -70,6 +72,8 @@ local function resume()
   screen = "play"
 end
 
+local function tune(what) if S.config.sound then load("tune.lua", what) end end
+
 local function startWin()
   local all = Game.carry(g)
   passed = all
@@ -78,7 +82,7 @@ local function startWin()
   else
     results = { time = g.t, coins = g.coins, total = #g.coinx, lost = g.lost, score = g.score }
   end
-  g = nil
+  g, sound = nil, nil
   Game.forget()
   Draw.forget()
   collectgarbage()
@@ -91,6 +95,7 @@ local function startWin()
     results.place = S.place
   end
   win = load("win.lua", Draw, (at - 1) // 4 + 1, S.chars)
+  tune(at % 4 == 0 and "world" or "win")
   since = getTime()
   screen = "win"
 end
@@ -117,6 +122,7 @@ function screens.win(event)
     if at < LAST then return start(at + 1, passed) end
     if win.last then return open("records") end
     win, since = load("final.lua", Draw, S.chars), getTime()
+    tune("final")
   end
   if event == EVT_VIRTUAL_EXIT then open("menu") end
 end
@@ -131,11 +137,13 @@ function screens.play(event)
   input.fire = getValue(S.config.fire) > 0
   lastMorph = morph
   Game.update(g, input, dt)
+  if sound then sound(g) end
   Draw.play(g, dt, S.config.debug)
   if g.state == "win" then startWin()
   elseif g.state == "fail" then
     if passed then load("save.lua").clear() end -- all machines are lost: again from the first level
     screen = "over"
+    tune("over")
   elseif event == EVT_VIRTUAL_EXIT then screen = "pause" end
 end
 

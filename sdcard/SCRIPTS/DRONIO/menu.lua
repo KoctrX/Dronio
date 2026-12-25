@@ -25,14 +25,15 @@ local function defaultSwitches()
 end
 
 local function loadConfig()
-  config = { morph = "sa", fire = "sh", debug = false, left = false } -- left = the left stick flies
+  config = { morph = "sa", fire = "sh", debug = false, left = false, sound = true } -- left = the left stick flies
   S.config = config
   defaultSwitches()
   local f = io.open(CONFIG, "r")
   if not f then return end
-  local morph, fire, debug, left = string.match(io.read(f, 32) or "", "^(s%a) (s%a) (%d) ?(%d?)")
+  local morph, fire, debug, left, sound = string.match(io.read(f, 32) or "", "^(s%a) (s%a) (%d) ?(%d?) ?(%d?)")
   io.close(f)
   config.left = left == "1" and S.LEFT
+  config.sound = sound ~= "0" -- a file from before the sounds has nothing here
   -- a file from another radio may name switches that this one does not have
   if morph and morph ~= fire and exists(morph) and exists(fire) then
     config.morph, config.fire, config.debug = morph, fire, debug == "1"
@@ -42,7 +43,7 @@ end
 local function saveConfig()
   local f = io.open(CONFIG, "w")
   if not f then return end
-  io.write(f, config.morph .. " " .. config.fire .. " " .. (config.debug and "1" or "0") .. (config.left and " 1" or " 0"))
+  io.write(f, config.morph .. " " .. config.fire .. " " .. (config.debug and "1" or "0") .. (config.left and " 1" or " 0") .. (config.sound and " 1" or " 0"))
   io.close(f)
 end
 
@@ -111,9 +112,9 @@ local function character(c, t)
 end
 
 -- draws the rows, moves the cursor, returns true when ENTER is pressed or a row is touched
--- y = 10 px above the first row, 9 when there are more than 5
+-- y = 10 px above the first row, 9 when there are more than 5, 8 when there are more than 6
 local function list(event, rows, x, y)
-  local step = #rows > 5 and 9 or 10
+  local step = #rows > 6 and 8 or #rows > 5 and 9 or 10
   if event == EVT_VIRTUAL_NEXT then row = row % #rows + 1 end
   if event == EVT_VIRTUAL_PREV then row = (row - 2) % #rows + 1 end
   local touched = tapY and rows[(tapY - y) // step] and (tapY - y) // step
@@ -199,6 +200,10 @@ function screens.settings(event)
   add("TURN: " .. string.upper(config.morph), function() config.morph = nextSwitch(config.morph, config.fire) end)
   add("FIRE: " .. string.upper(config.fire), function() config.fire = nextSwitch(config.fire, config.morph) end)
   if S.LEFT then add("DRONE: " .. (config.left and "LEFT STICK" or "2 STICKS"), function() config.left = not config.left end) end
+  add("SOUND: " .. (config.sound and "ON" or "OFF"), function()
+    config.sound = not config.sound
+    if config.sound then playTone(1800, 60, 0, PLAY_NOW, 10) end
+  end)
   add("DEBUG: " .. (config.debug and "ON" or "OFF"), function() config.debug, S.first = not config.debug, 1 end)
   if config.debug then add("START: " .. S.name(S.first), function() S.first = S.first % S.LAST + 1 end) end
   add("BACK")
